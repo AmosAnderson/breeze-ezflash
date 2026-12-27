@@ -11,7 +11,10 @@ def packed(im):
 bg='#101830'
 panel='#202f50'
 white='#e8f0ff'
-accent='#60eddb'
+# Keep this order in sync with the three existing saved preference values.
+# Each pair is the main accent and the darker fill under light Setup text.
+themes=(('#60eddb','#146981'), ('#90f078','#287040'), ('#ffc048','#885018'))
+accent=themes[0][0]
 muted='#95b3d6'
 gold='#ffc658'
 font=[bytes.fromhex(''.join(re.findall('0x(..)',line))) for line in Path('source/latin6x12.h').read_text().splitlines() if 'U+' in line]
@@ -22,10 +25,10 @@ def text(d,x,y,s,c=white):
                 if row & (128>>i):d.point((x+i,y+j),c)
         x+=6
 letters=['11110 11001 11001 11110 11001 11001 11110','00000 00000 11011 11100 11000 11000 11000','00000 00000 01110 11001 11111 11000 01111','00000 00000 01110 11001 11111 11000 01111','00000 00000 11111 00011 00110 01100 11111','00000 00000 01110 11001 11111 11000 01111']
-def mark(d,x,y,z):
+def mark(d,x,y,z,tint=accent):
     for j,row in enumerate(['       ###   ','      #   #  ','  #########  ','             ','############ ','           ##','   #####   ##','        ###  ']):
         for i,v in enumerate(row):
-            if v=='#':d.rectangle((x+i*z,y+j*z,x+i*z+z-1,y+j*z+z-1),accent)
+            if v=='#':d.rectangle((x+i*z,y+j*z,x+i*z+z-1,y+j*z+z-1),tint)
     for a,letter in enumerate(letters):
         for j,row in enumerate(letter.split()):
             for i,v in enumerate(row):
@@ -66,8 +69,18 @@ def splash():
                     w=(j+(j%6))//6
                     d.line((xx-w,h-r+j,xx+w,h-r+j),bg)
     mark(d,43,26,3)
-    text(d,60,55,'0.6.1  /  AIR   T6.1',accent)
+    text(d,60,55,'0.6.2  /  AIR   T6.2',accent)
     return im
+def header(tab,tint):
+    im=Image.new('RGB',(240,20),'#172541')
+    d=ImageDraw.Draw(im)
+    mark(d,6,6,1,tint)
+    for i,(x,w,t) in enumerate([(66,29,'NOR'),(98,24,'SD'),(125,34,'Setup'),(163,30,'Help')]):
+        if i==tab:d.rounded_rectangle((x,3,x+w,16),4,tint)
+        text(d,x+(w-len(t)*6)//2+1,4,t,bg if tab==i else muted)
+    if tab>=2:text(d,208,4,'T6.2',white)
+    return im
+
 def resource(original):
     a=bytearray(original)
     def put(offset,im):
@@ -77,17 +90,22 @@ def resource(original):
     for tab,off in enumerate([0x17890,0x2a490,0x3d090,0x4fc90]):
         im=Image.new('RGB',(240,160),bg)
         d=ImageDraw.Draw(im)
-        d.rectangle((0,0,239,19),'#172541')
-        mark(d,6,6,1)
-        for i,(x,w,t) in enumerate([(66,29,'NOR'),(98,24,'SD'),(125,34,'Setup'),(163,30,'Help')]):
-            if i==tab:d.rounded_rectangle((x,3,x+w,16),4,accent)
-            text(d,x+(w-len(t)*6)//2+1,4,t,bg if tab==i else muted)
+        im.paste(header(tab,accent),(0,0))
         if tab==2:
             for i in range(4):d.rounded_rectangle((2,32+17*i,236,46+17*i),3,panel)
             text(d,7,113,'A  Edit    D-pad  Change    OK  Save',muted)
-            text(d,7,137,'L  Library                   R  Help',accent)
-        if tab>=2:text(d,208,4,'T6.1',white)
         put(off,im)
+    # Eight 240x20 strips fit the unused 240x160 image slot exactly.
+    # The four original screens above already contain the Lagoon headers.
+    offset=0x62890
+    for tint,_ in themes[1:]:
+        for tab in range(4):
+            strip=header(tab,tint)
+            put(offset,strip)
+            offset+=strip.width*strip.height*2
+    assert offset==0x75490
+    for i,(tint,focus) in enumerate(themes):
+        struct.pack_into('<HH',a,0x94428+4*i,color(tint[1:]),color(focus[1:]))
     im=Image.new('RGB',(128,110),panel)
     d=ImageDraw.Draw(im)
     d.rounded_rectangle((0,0,127,109),6,outline='#497098')
@@ -96,6 +114,6 @@ def resource(original):
     im=Image.new('RGB',(120,80),panel)
     text(ImageDraw.Draw(im),15,33,'No artwork yet',muted)
     put(0x88090,im)
-    for o,c in [(0,white),(2,'#175476'),(4,'#175476'),(6,bg),(12,'#364d72'),(14,accent),(16,gold),(18,'#ff8088'),(20,'#146981')]:
+    for o,c in [(0,white),(2,'#175476'),(4,'#175476'),(6,bg),(12,'#364d72'),(14,accent),(16,gold),(18,'#ff8088'),(20,themes[0][1])]:
         struct.pack_into('<H',a,0x94410+o,color(c[1:]))
     return bytes(a)

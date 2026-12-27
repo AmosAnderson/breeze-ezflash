@@ -39,9 +39,8 @@ struct prefs {
 static struct prefs pref EWRAM_BSS;
 static u16 sdpos,norpos;
 static u8 limited;
-u16 bzAccent=RGB(12,29,27);
+u16 bzAccent=RGB(12,29,27), bzFocus=RGB(2,13,16);
 int bzDemo;
-static const u16 accents[]={RGB(12,29,27), RGB(18,30,15), BZ_GOLD};
 static const char *const stores[]={"/BREEZE/A.DAT","/BREEZE/B.DAT"};
 
 void bzText(const char *s,int x,int y,u16 c) {
@@ -83,8 +82,14 @@ void bzSplash(void) {
     for(int i=0;i<48;i++) {VBlankIntrWait();scanKeys();if(keysDown())break;}
 }
 void bzHeader(int page) {
-    u16 *img=page==SD_list?gImage_SD:page==NOR_list?gImage_NOR:page==HELP?gImage_HELP:gImage_SET;
-    DrawPic(img,0,0,240,160,0,0,1);
+    static u16 *const screens[]={gImage_NOR,gImage_SD,gImage_SET,gImage_HELP};
+    if(page<NOR_list || page>HELP)page=SET_win;
+    u16 *img=screens[page];
+    // Blit the correct strip directly. No extra frame buffer or artwork filtering.
+    u16 *top=pref.theme ? gImage_BREEZE_TABS+((pref.theme-1)*4+page)*240*20 : img;
+    DrawPic(top,0,0,240,20,0,0,1);
+    DrawPic(img+240*20,0,20,240,140,0,0,1);
+    if(page==SET_win)bzText("L  Library                   R  Help",7,137,bzAccent);
 }
 void bzHelp(void) {
     bzHeader(HELP);
@@ -141,7 +146,8 @@ static void persist(void) {
     if(!store()) bzNotice("Preferences not saved","Check /BREEZE and free space");
 }
 static void apply(void) {
-    bzAccent=accents[pref.theme];
+    bzAccent=BREEZE_COLORS[pref.theme][0];
+    bzFocus=BREEZE_COLORS[pref.theme][1];
     setRepeat(pref.speed==0?22:pref.speed==1?16:11,pref.speed==0?6:pref.speed==1?3:2);
 }
 int bzVerify(void) {return pref.verify;}

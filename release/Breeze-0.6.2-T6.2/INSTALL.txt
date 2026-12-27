@@ -1,0 +1,74 @@
+Breeze 0.6.2 / T6.2 for EZ-FLASH Air FW5
+Maintenance kernel based on Air 1.06. No FPGA updater or bitstream.
+
+This is a visual update to T6.1. It keeps your artwork, settings, save
+format and NOR handling. The experimental breeze-review changes remain
+separate. See ../Breeze-0.6.1-T6.1/REVIEW.md for the outstanding issues.
+
+How to change the accent
+Select Start > Breeze settings > Accent. Press A to cycle Lagoon, Mint
+and Sunrise, then B to return. Check the Breeze wind symbol and highlighted
+tab on SD, NOR, Setup and Help. The Setup labels, checkboxes, clock focus,
+navigation hints and game menu highlights also follow the accent.
+
+The splash and early prompts use Lagoon until the browser reads /BREEZE.
+Warnings, favorite stars, installed-game badges and artwork keep their
+original colors.
+
+Before installing
+Use the current kernel to finish backing up the last game's save. Back up
+the microSD to your PC, especially SAVER. Keep the working kernel update
+off the card for rollback. T6.1 and T6 are in the release folder.
+
+With power off, copy only this folder's ezairkernel.bin to the microSD
+root. Insert the card in Mode A. Hold R when powering on. Confirm the
+kernel update with A, keep power stable and follow the completion prompt.
+Check Help for Breeze 0.6.2 / T6.2 and FW5. To roll back, repeat with
+the previous file. Leave the existing IMGS and BREEZE folders in place.
+
+First checks
+Highlight a .gba file with known artwork on the SD tab. Press Select if
+the panel is hidden. Check several games and wait a few seconds on the
+third row. The image should stay intact. A missing or invalid image shows
+"No artwork yet". Artwork uses the four bytes at 0xAC in the game header.
+The NOR list, folders and GB, GBC and NES entries have no art panel.
+
+Open NOR with L. Compare the list against T6 before changing anything.
+If entries are missing or a map error appears, stop and use T6. Do not
+format NOR or change games to repair a missing image. Test saving and
+reloading with disposable data first. Prefer clean installs for now.
+
+Controls
+L and R move between NOR, SD, Setup and Help. D-pad left/right pages.
+A opens game actions. B returns. Select toggles existing /IMGS artwork.
+Start opens Library. Highlight a game before adding it to Favorites or
+restoring a save. L + Start on SD asks before deleting the selected file.
+Format NOR requires a separate confirmation followed by holding Select
+and pressing Start. This erases all installed games.
+
+Start > Breeze settings cycles filename style, repeat speed, accent,
+block verification and cover art. Settings, eight favorite paths, ten
+recent NOR launches and the last opened game live in /BREEZE. Two copies
+alternate with checksums. SD and NOR favorites are separate. The browser
+shows up to 256 folders and 512 files per directory and skips names of
+100 bytes or more. 'Limit' means some items are hidden. Short titles hide
+common regions and revisions only in the display. Use Original to check
+ambiguous titles. A chip means the filename matches NOR, not that the
+game contents have been compared. The SD browser can jump to that entry.
+ROM archives must already be extracted. No PC synchronization is included.
+
+Saves
+Live .sav and .esv files remain in /SAVER. As in T2, games sharing a
+save basename can share progress. Avoid conflicting names. The latest
+three changed versions are in /SAVER/Breeze/1, /2 and /3 (1 is newest).
+/SAVER/Breeze/New is staging. Backup writes are reopened and compared
+before replacing a live save. Failed or blank overwrites stop for review.
+If backup fails, keep the pending save and check the card. Explicitly
+discarding it abandons new progress. Restore changes the SD save for the
+next Mode A launch. It does not immediately program Mode B FRAM.
+Backups on the same card do not protect against card loss or corruption.
+
+Testing
+The emulator tests cover all three accents on ten screens, saved theme
+loading, invalid preferences, artwork, saves and the NOR directory. T6.2
+still needs testing on a physical EZ-FLASH Air.

@@ -66,7 +66,9 @@
 #define gImage_SET 							(void*)0x0813D090//3
 #define gImage_HELP 						(void*)0x0814FC90//4
 
-//#define  						(void*)0x08162890
+// Optional tab strips in NOR, SD, Setup, Help order. See preview/theme.py.
+#define gImage_BREEZE_TABS ((u16*)0x08162890)
+#define BREEZE_COLORS ((const u16 (*)[2])0x08194428)
 
 #define gImage_RECENTLY 				(void*)0x08175490
 #define gImage_NOTFOUND 				(void*)0x08188090 
@@ -80,16 +82,18 @@
 
 
 
+// The setup, action and cheat menus share the browser's active palette.
+extern u16 bzAccent, bzFocus;
 #define gl_color_text 				(*(u16*)0x08194410)  //= RGB(31,31,31);
-#define gl_color_selectBG_sd 	(*(u16*)0x08194412)  //= RGB(00,00,31);
-#define gl_color_selectBG_nor (*(u16*)0x08194414)  //= RGB(10,10,10);
+#define gl_color_selectBG_sd bzFocus
+#define gl_color_selectBG_nor bzFocus
 #define gl_color_cheat_black  (*(u16*)0x08194416)  //= RGB(00,00,00);
 
 #define gl_color_MENU_btn			(*(u16*)0x0819441C)  //= RGB(20,20,20);
-#define gl_color_selected 		(*(u16*)0x0819441E)  //= RGB(00,20,26);
+#define gl_color_selected bzAccent
 #define gl_color_cheat_count  (*(u16*)0x08194420)  //= RGB(00,31,00);
 #define gl_color_NORFULL      (*(u16*)0x08194422)  //= RGB(31,00,00);
-#define gl_color_btn_clean    (*(u16*)0x08194424)  //= RGB(00,00,31);
+#define gl_color_btn_clean bzFocus
 #define gl_color_delete_geme  (*(u16*)0x08194422)  //= RGB(31,00,00);
 
 

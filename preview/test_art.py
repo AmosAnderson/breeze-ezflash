@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import struct
 import sys
+import zlib
 
 import mgba
 from theme import resource
@@ -30,7 +31,7 @@ def directory_entry(name, cluster, size=0, directory=False):
     return entry
 
 
-def card(code, bmp, short_rom=False):
+def card(code, bmp, short_rom=False, saved_theme=None):
     disk = bytearray(8192 * 512)
     disk[:11] = b'\xeb\x3c\x90MSDOS5.0'
     struct.pack_into('<HBHBHHBHHHII', disk, 11, 512, 1, 1, 1, 128, 8192, 248, 32, 32, 64, 0, 0)
@@ -59,6 +60,12 @@ def card(code, bmp, short_rom=False):
             if char != '.':
                 images = add(char, images, True)
     root = games + add('IMGS', images, True)
+    if saved_theme is not None:
+        # The T6 preferences include padding before the checksum.
+        pref = bytearray(4256)
+        struct.pack_into('<II5B', pref, 0, 0x365a5242, 2, 1, 1, saved_theme, 1, 1)
+        pref += struct.pack('<I', zlib.crc32(pref))
+        root += add('BREEZE', add('A.DAT', pref), True)
     disk[33*512:33*512+len(root)] = root
     return disk
 
@@ -83,6 +90,20 @@ def check(case, code, bmp, expected, short_rom=False):
     assert pixels() == fallback, (case, 'stale image on previous game')
     mgba.dll.retro_unload_game()
     print(case, code, 'OK')
+
+
+def check_saved_theme(theme, expected, bmp):
+    rom = bytearray(base.ljust(0x1800000, b'\0'))
+    rom[0x200000:0x600000] = card('A22J', bmp, saved_theme=theme)
+    mgba.load(rom)
+    mgba.run(60)
+    screen = memoryview(mgba.screen()).cast('H')
+    assert screen[10*240+6] == screen[3*240+102] == screen[24*240+6] == expected
+    for key in (8,5,5):
+        mgba.press(key)
+    assert pixels() == bmp[54:19254], 'Accent changed artwork'
+    mgba.dll.retro_unload_game()
+    print('Saved theme', theme, 'OK')
 
 
 def test_pack(folder):
@@ -130,6 +151,9 @@ for offset in (11,19,23,26,29,30):
     bad = bytearray(bmp)
     bad[offset] ^= 1
     check('Invalid BMP field at '+str(offset), 'BAD1', bad, fallback)
+# The test image contains actual Lagoon pixels which must remain unchanged.
+for i, c in enumerate((12+29*32+27*1024, 18+30*32+15*1024, 31+24*32+9*1024, 12+29*32+27*1024)):
+    check_saved_theme(i, c, header + struct.pack('<H', 12+29*32+27*1024) + bmp[56:])
 if len(sys.argv) > 1:
     test_pack(Path(sys.argv[1]))
 mgba.dll.retro_deinit()

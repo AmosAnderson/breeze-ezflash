@@ -3,7 +3,7 @@ from PIL import Image
 import mgba
 from mgba import press, dll
 
-mgba.load(bytearray(Path('preview/Breeze-T6.1.gba').read_bytes()))
+mgba.load(bytearray(Path('preview/Breeze-T6.2.gba').read_bytes()))
 def snap(name):
  data,w,h,pitch=mgba.frame
  fmt=mgba.fmt

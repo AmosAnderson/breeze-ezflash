@@ -1,4 +1,4 @@
-"""Build the Breeze 0.6.1 / T6.1 kernel-only update from the repository root."""
+"""Build the Breeze 0.6.2 / T6.2 kernel-only update from the repository root."""
 from hashlib import sha256
 from pathlib import Path
 import subprocess
@@ -32,7 +32,7 @@ subprocess.run([sys.executable, "preview/build.py"], check=True)
 require(not Path("build/build.log").read_bytes().strip(), "Review build/build.log")
 code = bytearray(Path("build/air.gba").read_bytes())
 require(192 < len(code) < 0x100000 and code[:4] == bytes.fromhex("2e0000ea"), "Bad entry point or size")
-require(b"Breeze 0.6.1 / T6.1" in code and b"SD card error. Power off." in code, "Wrong build")
+require(b"Breeze 0.6.2 / T6.2" in code and b"SD card error. Power off." in code, "Wrong build")
 # Same title, code and maker defaults as devkitPro gba_rules.
 code[4:160] = BOOT_FIELD
 code[160:178] = b"ezairkernel".ljust(12, b"\0") + b"000000"
@@ -52,7 +52,7 @@ with TemporaryDirectory(dir="build") as folder:
     package = (work / "ezairkernel.bin").read_bytes()
 require(package == code.ljust(0x100000, b"\0") + assets, "Linker output mismatch")
 require(len(package) == 0x2066A0, "Incorrect update length")
-dest = Path("release/Breeze-0.6.1-T6.1")
+dest = Path("release/Breeze-0.6.2-T6.2")
 dest.mkdir(parents=True, exist_ok=True)
 target = dest / "ezairkernel.bin"
 require(not target.exists() or target.read_bytes() == package, "Existing release differs. Use a new version.")

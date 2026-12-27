@@ -1,13 +1,14 @@
-# Breeze 0.6.1 / T6.1
+# Breeze 0.6.2 / T6.2
 
-Open Breeze-T6.1.gba in mGBA. This is a sample library with simulated
+Open Breeze-T6.2.gba in mGBA. This is a sample library with simulated
 cartridge actions. Preferences reset when the preview restarts. The actual
-kernel update and its usage guide are in release/Breeze-0.6.1-T6.1.
+kernel update and its usage guide are in release/Breeze-0.6.2-T6.2.
 
 From the repository root with Python 3.12 and Pillow installed, run
 
     python preview/build.py preview
     python preview/test_ui.py
+    python preview/test_accents.py
     python preview/build.py art-test
     python preview/test_art.py
     python preview/build.py save-test
@@ -26,9 +27,17 @@ The emulator tests use a synthetic disk and cartridge directory. No
 production games, saves or attached storage are used. The preview uses
 the shared UI with in-memory settings, a sample game list and simulated
 game actions. Select shows a sample image based on the Breeze splash.
+
+The accent test compares all pixels across ten screens in each theme.
+It also captures Accents-T6.2.png from mGBA. The columns show Lagoon,
+Mint and Sunrise from left to right. The header strips and paired
+highlight colors come from theme.py. The splash appears before settings
+load from the SD card and keeps the original Lagoon colors.
+
 The separate art-test uses the production loader, browser and FatFs on a
 read-only test card. It compares every displayed pixel, including after
-idle redraws and changing the selection. Pass an optional local artwork
+idle redraws and changing the selection. It checks saved accents and
+fallback for an invalid theme. Pass an optional local artwork
 audit directory to test_art.py to verify its manifest and render samples
 in memory. No user artwork is embedded in the kernel or preview.
 UI graphics come from theme.py with the stock manual QR code.

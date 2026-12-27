@@ -678,7 +678,6 @@ void Show_error_num(u8 error_num)
 {
 	char msg[50];
 
-	ClearWithBG((u16*)gImage_SD,90, 2, 90, 13, 1);
 	switch(error_num)
 	{
 		case 0x0:
