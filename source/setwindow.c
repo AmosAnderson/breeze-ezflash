@@ -11,6 +11,7 @@
 #include "RTC.h"
 #include "draw.h"
 #include "Ezcard_OP.h"
+#include "breeze.h"
 
 //extern const unsigned char __attribute__((aligned(4)))gImage_SET[76800];
 //extern u16 gl_engine_sel;
@@ -557,5 +558,5 @@ void save_setw_info(void)
 		SET_info_buffer[address] = Read_SET_info(address);
 	}		
 	//save to nor 
-	Save_SET_info(SET_info_buffer,0x200);
+	if(!Save_SET_info(SET_info_buffer,0x200)) bzNotice("Settings write failed","Check cartridge");
 }

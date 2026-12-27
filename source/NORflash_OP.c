@@ -1,6 +1,7 @@
 #include <gba_interrupt.h>
 #include <gba_input.h>
 #include <stdio.h>
+#include <stddef.h>
 #include <stdlib.h>
 #include <gba_base.h>
 #include <gba_dma.h>
@@ -37,11 +38,12 @@ void IWRAM_CODE Chip_Reset()
 	REG_IME = savedIME;
 }
 //---------------------------------------------------------------
-void IWRAM_CODE Block_Erase(u32 blockAdd) //0x20000 BYTE pre block
+int IWRAM_CODE Block_Erase(u32 blockAdd)
 {
 	u16 savedIME = REG_IME;
 	REG_IME = 0;
-	vu16 page,v1,v2;
+    int ok=1;
+    u16 page;
 	u32 Address;
 	u32 loop;
 
@@ -58,7 +60,6 @@ void IWRAM_CODE Block_Erase(u32 blockAdd) //0x20000 BYTE pre block
 	SetRompage_MODE(page,SYSTEM_MODE_OS);
 	//u16 norid = Read_S98NOR_ID();
 
-	v1=0;v2=1;
 	if((blockAdd==0) || (blockAdd==0x3FE0000)   || (blockAdd==0x4000000) || (blockAdd==0x7FE0000) )
 	{
 		//Address=blockAdd;
@@ -70,11 +71,7 @@ void IWRAM_CODE Block_Erase(u32 blockAdd) //0x20000 BYTE pre block
 			*((vu16 *)(FlashBase_S98+0x555*2)) = 0xAA ;
 			*((vu16 *)(FlashBase_S98+0x2AA*2)) = 0x55 ;
 			*((vu16 *)(FlashBase_S98+Address+loop)) = 0x30 ;
-			do
-			{
-				v1 = *((vu16 *)(FlashBase_S98+Address+loop)) ;
-				v2 = *((vu16 *)(FlashBase_S98+Address+loop)) ;
-			}while(v1!=v2);
+            if(!FlashReady((vu16*)(FlashBase_S98+Address+loop),0xffff)) { ok=0; break; }
 		}
 	}
 	else
@@ -87,14 +84,12 @@ void IWRAM_CODE Block_Erase(u32 blockAdd) //0x20000 BYTE pre block
 		*((vu16 *)(FlashBase_S98+0x555*2)) = 0xAA ;
 		*((vu16 *)(FlashBase_S98+0x2AA*2)) = 0x55 ;
 		*((vu16 *)(FlashBase_S98+loop)) = 0x30 ;
-		do
-		{
-			v1 = *((vu16 *)(FlashBase_S98+loop)) ;
-			v2 = *((vu16 *)(FlashBase_S98+loop)) ;
-		}while(v1!=v2);
+        ok=FlashReady((vu16*)(FlashBase_S98+loop),0xffff);
 	}
+    if(!ok) *((vu16*)FlashBase_S98)=0xf0;
 	SetRompage_MODE(gl_currentpage,SYSTEM_MODE_OS);
 	REG_IME = savedIME;
+    return ok;
 }
 //---------------------------------------------------------------
 //---------------------------------------------------------------
@@ -114,8 +109,9 @@ u32 IWRAM_CODE FormatNor(void)
 		scanKeys();
 		u16 keys = keysDown();
 		if ((keys & KEY_START) && (keysHeld() & KEY_SELECT)) {
-			//Chip_Erase();
-			
+            memset(pNorFS,0,sizeof pNorFS);
+            memset(NOR_FAT_buffer,0,NOR_FAT_SIZE);
+            if(!CommitCatalog()) { bzNotice("Format failed","Check NOR storage"); return 0; }
 			for(blocknum=First_game_address;blocknum<NOR_end_address;blocknum+=0x20000)
 			{		
 				sprintf(msg,"%luMb/%luMb",(blocknum)/0x20000,NOR_end_address/0x20000);
@@ -123,7 +119,7 @@ u32 IWRAM_CODE FormatNor(void)
 				//DrawHZText12(msg,0,70+54,160-15,gl_color_text,1);
 				DrawPic((u16*)(gImage_MENU+78*128*2), 56, 90+13, 128, 13, 0, 0, 1);//show menu pic
 				DrawHZText12(msg,0,60,90+13,gl_color_text,1);
-				Block_Erase(blocknum);
+                if(!Block_Erase(blocknum)) { bzNotice("Erase incomplete","Check cartridge"); return 0; }
 			}		
 			memset(pNorFS,00,sizeof(FM_NOR_FS)*MAX_NOR);
 			return 1;
@@ -145,11 +141,12 @@ void IWRAM_CODE Set_NOR_status(u16  status)
 	*(u16 *)0x9fc0000 = 0x1500;
 }
 // --------------------------------------------------------------------
-void IWRAM_CODE WriteFlash_with64word(u32 address,u8 *buffer,u32 size)
+int IWRAM_CODE WriteFlash_with64word(u32 address,u8 *buffer,u32 size)
 {
 	u16 savedIME = REG_IME;
 	REG_IME = 0;
-	vu16 page,v1,v2;
+    int ok=1;
+    u16 page;
 	register u32 loopwrite ;
 	vu16* buf = (vu16*)buffer ;
 	u32 i;
@@ -164,7 +161,6 @@ void IWRAM_CODE WriteFlash_with64word(u32 address,u8 *buffer,u32 size)
 	SetRompage_MODE(page,SYSTEM_MODE_OS);
 
 	//
-	v1=0;v2=1;
 	for(loopwrite=0;loopwrite<(size/64);loopwrite++)
 	{
 		*((vu16 *)(FlashBase_S98+0x555*2)) = 0xAA ;
@@ -178,90 +174,23 @@ void IWRAM_CODE WriteFlash_with64word(u32 address,u8 *buffer,u32 size)
 		}	
 		//Set_NOR_status(0);
 		*((vu16 *)(FlashBase_S98+address+loopwrite*64)) = 0x29;
-		do
-		{
-			v1 = *((vu16 *)(FlashBase_S98+address+loopwrite*64)) ;
-			v2 = *((vu16 *)(FlashBase_S98+address+loopwrite*64)) ;
-		}while(v1!=v2);
+        // Buffered programming reports status at the last loaded word.
+        if(!FlashReady((vu16*)(FlashBase_S98+address+loopwrite*64+62),buf[loopwrite*32+31])) {
+            ok=0;
+            *((vu16*)(FlashBase_S98+0x555*2))=0xaa;
+            *((vu16*)(FlashBase_S98+0x2aa*2))=0x55;
+            *((vu16*)(FlashBase_S98+0x555*2))=0xf0;
+            break;
+        }
 		
 		//DelayMicroseconds(50);
 		
 	}
 	SetRompage_MODE(gl_currentpage,SYSTEM_MODE_OS);
 	REG_IME = savedIME;
+    return ok;
 }
-//---------------------------------------------------------------
-void IWRAM_CODE WriteFlash_with32word(u32 address,u8 *buffer,u32 size)
-{
-	vu16 page,v1,v2;
-	register u32 loopwrite ;
-	vu16* buf = (vu16*)buffer ;
-	u32 i;
 
-	page=gl_currentpage;
-	while(address>=0x800000)
-	{
-		address-=0x800000;
-		page+=0x1000;
-	}
-	SetRompage_MODE(page,SYSTEM_MODE_OS);
-
-	//Chip_Reset();
-	v1=0;v2=1;
-	for(loopwrite=0;loopwrite<(size/32);loopwrite++)
-	{
-		*((vu16 *)(FlashBase_S98+0x555*2)) = 0xAA ;
-		*((vu16 *)(FlashBase_S98+0x2AA*2)) = 0x55 ;
-		*((vu16 *)(FlashBase_S98+address+loopwrite*32)) = 0x25;
-		*((vu16 *)(FlashBase_S98+address+loopwrite*32)) = 15;
-		for(i=0;i<=15;i++)
-		{
-			*((vu16 *)(FlashBase_S98+address+loopwrite*32 +2*i )) = buf[loopwrite*16+i];
-		}	
-		*((vu16 *)(FlashBase_S98+address+loopwrite*32)) = 0x29;
-		
-		do
-		{
-			v1 = *((vu16 *)(FlashBase_S98+address+loopwrite*32+0xF*2)) ;
-			v2 = *((vu16 *)(FlashBase_S98+address+loopwrite*32+0xF*2)) ;
-		}while(v1!=v2);
-	}
-	SetRompage_MODE(gl_currentpage,SYSTEM_MODE_OS);
-}
-//---------------------------------------------------------------
-void IWRAM_CODE WriteFlash(u32 address,u8 *buffer,u32 size)
-{
-	vu16 page,v1,v2;
-	register u32 loopwrite ;
-	vu16* buf = (vu16*)buffer ;
-
-	page=gl_currentpage;
-	while(address>=0x800000)
-	{
-		address-=0x800000;
-		page+=0x1000;
-	}
-	SetRompage_MODE(page,SYSTEM_MODE_OS);
-
-	//Chip_Reset();
-	v1=0;v2=1;
-	for(loopwrite=0;loopwrite<(size/2);loopwrite++)
-	{
-		*((vu16 *)(FlashBase_S98+0x555*2)) = 0xAA ;
-		*((vu16 *)(FlashBase_S98+0x2AA*2)) = 0x55 ;
-		*((vu16 *)(FlashBase_S98+0x555*2)) = 0xA0 ;
-		*((vu16 *)(FlashBase_S98+address+loopwrite*2)) = buf[loopwrite];
-		do
-		{
-			v1 = *((vu16 *)(FlashBase_S98+address+loopwrite*2)) ;
-			v2 = *((vu16 *)(FlashBase_S98+address+loopwrite*2)) ;
-		}while(v1!=v2);
-	}
-	SetRompage_MODE(gl_currentpage,SYSTEM_MODE_OS);
-}
-//-----------------------------------------------------------
-// The FW5 directory and allocation map are in the fixed OS window.
-// Never switch banks, erase or repair flash when listing games.
 const char *nor_error;
 
 static u32 invalid_catalog(const char *reason)
@@ -271,14 +200,61 @@ static u32 invalid_catalog(const char *reason)
     return 0;
 }
 
-u32 Check_NOR_flash(void)
+// The FW5 prefixes remain unchanged. Each existing 128 KiB erase sector
+// has room for a directory and a trailing checksum/commit word.
+typedef struct {
+    FM_NOR_FS entries[MAX_NOR];
+    u32 checksum;
+    u32 magic;
+} Catalog;
+typedef struct {
+    u8 map[NOR_FAT_SIZE];
+    Catalog copy;
+} Journal;
+_Static_assert(sizeof(Journal)<=0x20000 && offsetof(Journal,copy)==NOR_FAT_SIZE,"FW5 layout");
+#define CATALOG_V1 0x31435a42u
+#define PRIMARY ((const volatile Catalog *)(FlashBase_S98+NOR_info_offset))
+#define MIRROR ((const volatile Journal *)(FlashBase_S98+NOR_FAT_offset))
+
+static u16 firstMode(void)
+{
+    for(unsigned i=0;i<MAX_NOR;i++)
+        if(pNorFS[i].rompage==(First_game_address>>17))
+            return pNorFS[i].reserved1 ? 0x10 : pNorFS[i].savemode;
+    return 0;
+}
+
+static int writePrimary(Catalog *catalog)
+{
+    u16 settings[256];
+    u16 mode=firstMode();
+    if(Read_SET_info(address_saveMODE)!=mode) {
+        for(unsigned i=0;i<256;i++) settings[i]=Read_SET_info(i);
+        settings[address_saveMODE]=mode;
+        if(!Save_SET_info(settings,sizeof settings)) return 0;
+    }
+    return Save_info_2_NOR(NOR_info_offset,(u16*)catalog,sizeof *catalog);
+}
+
+// Write the complete new state to the map sector FIRST. A valid mirror
+// takes precedence until settings and the primary directory catch up.
+// Only use the scratch buffer after the last game block has been written.
+int CommitCatalog(void)
+{
+    Journal *j=(Journal*)pReadCache;
+    memcpy(j->map,NOR_FAT_buffer,sizeof j->map);
+    memcpy(j->copy.entries,pNorFS,sizeof pNorFS);
+    j->copy.checksum=crc32((u8*)pNorFS,sizeof pNorFS);
+    j->copy.magic=CATALOG_V1;
+    return Save_info_2_NOR(NOR_FAT_offset,(u16*)j,sizeof *j) && writePrimary(&j->copy);
+}
+
+static int parseCatalog(int rebuild)
 {
     u8 used[NOR_FAT_SIZE] = {0};
     nor_error = NULL;
     game_total_NOR = 0;
     gl_norOffset = First_game_address;
-    Read_NORgame_info();
-    Read_NOR_FAT_info();
 
     for (u32 i = 0; i < MAX_NOR; ++i) {
         FM_NOR_FS item = pNorFS[i];
@@ -306,10 +282,78 @@ u32 Check_NOR_flash(void)
         pNorFS[j] = item;
         gl_norOffset += item.filesize;
     }
-    if (memcmp(used, NOR_FAT_buffer, sizeof used))
+    if(rebuild) memcpy(NOR_FAT_buffer,used,sizeof used);
+    else if (memcmp(used, NOR_FAT_buffer, sizeof used))
         return invalid_catalog("NOR map mismatch");
     memset(pNorFS + game_total_NOR, 0, (MAX_NOR - game_total_NOR) * sizeof *pNorFS);
     return 1;
+}
+
+u32 Check_NOR_flash(void)
+{
+    Read_NORgame_info();
+    Read_NOR_FAT_info();
+    if(PRIMARY->magic==CATALOG_V1 || MIRROR->copy.magic==CATALOG_V1) {
+        u32 sum=crc32((u8*)pNorFS,sizeof pNorFS);
+        if(PRIMARY->magic!=CATALOG_V1 || MIRROR->copy.magic!=CATALOG_V1 ||
+           PRIMARY->checksum!=sum || MIRROR->copy.checksum!=sum ||
+           Read_SET_info(address_saveMODE)!=firstMode())
+            return invalid_catalog("NOR recovery needed");
+    }
+    return parseCatalog(0);
+}
+
+static int IWRAM_CODE headerPresent(u32 address)
+{
+    u16 ime=REG_IME;
+    REG_IME=0;
+    SetRompage_MODE(gl_currentpage+((address>>23)<<12),SYSTEM_MODE_OS);
+    vu16 *rom=(vu16*)(FlashBase_S98+(address&0x7fffff));
+    int ok=(rom[0]!=0xffff || rom[1]!=0xffff) && (rom[0] || rom[1]) &&
+           (rom[0xb2/2]&255)==0x96;
+    SetRompage_MODE(gl_currentpage,SYSTEM_MODE_OS);
+    REG_IME=ime;
+    return ok;
+}
+
+// Invoked only after confirmation. Never erase the sole verified copy.
+int RepairCatalog(void)
+{
+    if(Read_S98NOR_ID()!=NOR_ID) return 0;
+    Journal *j=(Journal*)pReadCache;
+    for(unsigned i=0;i<sizeof *j/2;i++)
+        ((u16*)j)[i]=((const vu16*)MIRROR)[i];
+    int mirror=j->copy.magic==CATALOG_V1 &&
+        j->copy.checksum==crc32((u8*)j->copy.entries,sizeof pNorFS);
+    if(mirror) {
+        memcpy(pNorFS,j->copy.entries,sizeof pNorFS);
+        memcpy(NOR_FAT_buffer,j->map,NOR_FAT_SIZE);
+        if(!parseCatalog(1)) return 0;
+    } else {
+        Read_NORgame_info();
+        int sealed=PRIMARY->magic==CATALOG_V1;
+        if(sealed && PRIMARY->checksum!=crc32((u8*)pNorFS,sizeof pNorFS)) return 0;
+        if(!sealed) {
+            if(MIRROR->copy.magic==CATALOG_V1) return 0;
+            // A partially erased legacy directory has no checksum. Never
+            // infer that a missing entry means its blocks can be reused.
+            for(unsigned i=0;i<MAX_NOR;i++) {
+                const FM_NOR_FS *item=&pNorFS[i];
+                if(item->filename[0]) continue;
+                const u8 *bytes=(const u8*)item;
+                for(unsigned j=0;j<sizeof *item;j++) if(bytes[j]) return 0;
+            }
+        }
+        if(!parseCatalog(1) || (!sealed && !game_total_NOR)) return 0;
+    }
+    for(unsigned i=0;i<game_total_NOR;i++)
+        if(!headerPresent((u32)pNorFS[i].rompage<<17)) return 0;
+    if(!mirror) return CommitCatalog();
+    if(!writePrimary(&j->copy)) return 0;
+    if(!memcmp(j->map,NOR_FAT_buffer,NOR_FAT_SIZE)) return 1;
+    // The sealed primary is now safe even if rebuilding the map fails.
+    memcpy(j->map,NOR_FAT_buffer,NOR_FAT_SIZE);
+    return Save_info_2_NOR(NOR_FAT_offset,(u16*)j,sizeof *j);
 }
 
 u32 Find_NOR_space(u32 needsize)
@@ -426,17 +470,18 @@ u32 IWRAM_CODE Loadfile2NOR(TCHAR *filename, u32 NORaddress,u16 have_patch,u8 SA
 			else{
 				GBApatch_Cleanrom_NOR((u32*)pReadCache,blocknum);
 			}
-			Block_Erase(blocknum + Write2Addr);	
-			WriteFlash_with64word(blocknum + Write2Addr,pReadCache,0x20000);
+            if(!Block_Erase(blocknum+Write2Addr) ||
+               !WriteFlash_with64word(blocknum+Write2Addr,pReadCache,0x20000)) {
+                f_close(&gfile);
+                return 4;
+            }
             if(bzVerify() && !bzCompareBlock(blocknum+Write2Addr,pReadCache)){f_close(&gfile);return 4;}
 			
 
 		}
         f_close(&gfile);
         bzWriteProgress(writeSize,writeSize);
-        Save_NORgame_info((u16*)pNorFS, sizeof pNorFS);
-		Save_NOR_FAT_info();
-		return 0;
+        return CommitCatalog() ? 0 : 4;
 	}		
 	else
 	{

@@ -288,14 +288,34 @@ void IWRAM_CODE Bank_Switching(u8 bank)
 	*((vu8 *)(SAVE_sram_base+0x0000)) = bank ;	
 }
 // --------------------------------------------------------------------
-void IWRAM_CODE Save_info_2_NOR(u32 info_offset, u16 * info_buffer,u32 buffersize)
+// Runs with IRQs off and possibly a different ROM bank mapped.
+// A loop budget also works when VBlank and the system clock are stopped.
+int IWRAM_CODE FlashReady(vu16 *word,u16 expected)
 {
+    for(u32 left=0x400000;left;--left) {
+        u16 a=*word,b=*word;
+        if(a==b) return b==expected;
+        if(b&0x20) { // DQ5 can race completion. Recheck DQ6.
+            a=*word;
+            b=*word;
+            if(!((a^b)&0x40)) return b==expected;
+            return 0;
+        }
+    }
+    return 0;
+}
+
+int IWRAM_CODE Save_info_2_NOR(u32 info_offset, u16 *info_buffer,u32 buffersize)
+{
+    if(!buffersize || buffersize>0x20000 || (buffersize&1) ||
+       Read_S98NOR_ID()!=NOR_ID) return 0;
+    int ok=0;
+    vu16 *dest=(vu16*)(FlashBase_S98+info_offset);
 	u16 savedIME = REG_IME;
 	REG_IME = 0;
 	u32 offset;
 	vu16* buf = (vu16*)info_buffer ;
 	register u32 loopwrite ;
-	vu16 v1,v2;
 
 	*((vu16 *)(FlashBase_S98)) = 0xF0 ;	
 	
@@ -307,44 +327,41 @@ void IWRAM_CODE Save_info_2_NOR(u32 info_offset, u16 * info_buffer,u32 buffersiz
 	*((vu16 *)(FlashBase_S98+0x555*2)) = 0xAA ;
 	*((vu16 *)(FlashBase_S98+0x2AA*2)) = 0x55 ;	
 	*((vu16 *)(FlashBase_S98+offset)) = 0x30 ;//erase
-	do
-	{
-		v1 = *((vu16 *)(FlashBase_S98+offset)) ;
-		v2 = *((vu16 *)(FlashBase_S98+offset)) ;
-	}while(v1!=v2);		
+    if(!FlashReady(dest,0xffff)) goto done;
 	//erase finish
 
-	for(loopwrite=0;loopwrite<buffersize/2;loopwrite++)
+	// Publish a pending marker only after the complete name and size.
+    for(u32 step=0;step<buffersize/2;step++)
 	{
+        loopwrite=step;
+        if(info_offset==SAVE_info_offset && buf[0]==0x11)
+            loopwrite=step+1==buffersize/2 ? 0 : step+1;
 		*((vu16 *)(FlashBase_S98+0x555*2)) = 0xAA ;
 		*((vu16 *)(FlashBase_S98+0x2AA*2)) = 0x55 ;
 		*((vu16 *)(FlashBase_S98+0x555*2)) = 0xA0 ;
 		*((vu16 *)(FlashBase_S98+offset+loopwrite*2)) = buf[loopwrite];
-		do
-		{
-			v1 = *((vu16 *)(FlashBase_S98+offset+loopwrite*2)) ;
-			v2 = *((vu16 *)(FlashBase_S98+offset+loopwrite*2)) ;
-		}while(v1!=v2);
+        if(!FlashReady(dest+loopwrite,buf[loopwrite])) goto done;
 	}			
 
-	*((vu16 *)(FlashBase_S98)) = 0xF0;
-	REG_IME = savedIME;
+    *((vu16 *)FlashBase_S98)=0xf0;
+    for(u32 i=0;i<buffersize/2;i++)
+        if(dest[i]!=buf[i]) goto done;
+    ok=1;
+done:
+    *((vu16 *)FlashBase_S98)=0xf0;
+    REG_IME=savedIME;
+    return ok;
 }
 
 // --------------------------------------------------------------------
-void IWRAM_CODE Save_sav_info(u16 * SAV_info_buffer,u32 buffersize)
+int IWRAM_CODE Save_sav_info(u16 * SAV_info_buffer,u32 buffersize)
 {
-	Save_info_2_NOR(SAVE_info_offset, SAV_info_buffer,buffersize);
+	return Save_info_2_NOR(SAVE_info_offset, SAV_info_buffer,buffersize);
 }
 // --------------------------------------------------------------------
-void IWRAM_CODE Save_NORgame_info(u16 * NOR_info_buffer,u32 buffersize)
+int IWRAM_CODE Save_SET_info(u16 * SET_info_buffer,u32 buffersize)
 {
-	Save_info_2_NOR(NOR_info_offset, NOR_info_buffer,buffersize);
-}
-// --------------------------------------------------------------------
-void IWRAM_CODE Save_SET_info(u16 * SET_info_buffer,u32 buffersize)
-{
-	Save_info_2_NOR(SET_info_offset, SET_info_buffer,buffersize);
+	return Save_info_2_NOR(SET_info_offset, SET_info_buffer,buffersize);
 }
 // --------------------------------------------------------------------
 void IWRAM_CODE Read_NORgame_info()
@@ -385,10 +402,6 @@ u8 IWRAM_CODE Get_NOR_FAT_info(u32 offset)
 	return NOR_FAT_buffer[offset];
 }
 // --------------------------------------------------------------------
-void IWRAM_CODE Save_NOR_FAT_info(void)
-{
-	Save_info_2_NOR(NOR_FAT_offset, (u16 *)NOR_FAT_buffer, NOR_FAT_SIZE);
-}
 
 // --------------------------------------------------------------------
 void IWRAM_CODE SetSPIControl(u16  control)

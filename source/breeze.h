@@ -1,11 +1,11 @@
 #pragma once
 #include <gba_base.h>
 #ifdef BREEZE_LYNX
-#define BZ_VERSION "Breeze 0.9 / T9"
+#define BZ_VERSION "Breeze 0.10 / T10"
 #elif defined(BREEZE_S8)
-#define BZ_VERSION "Breeze T9 / S8"
+#define BZ_VERSION "Breeze T10 / S8"
 #else
-#define BZ_VERSION "Breeze T9 / B1"
+#define BZ_VERSION "Breeze T10 / B1"
 #endif
 #define BZ_BG RGB(2,3,6)
 #define BZ_PANEL RGB(4,6,10)
@@ -31,7 +31,8 @@ void bzSpace(void);
 void bzSaveRestore(const char *game);
 int bzSaveName(char *name,const char *game);
 int bzBackup(const char *filename,u32 bytes);
-int bzLoad(const char *filename);
+int bzLoad(const char *filename,u32 bytes);
+int bzPrepareSave(const char *name,const char *game);
 int bzCreate(const char *filename,u32 bytes);
 int bzRecover(const char *filename);
 void bzPending(void);

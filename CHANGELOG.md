@@ -8,7 +8,17 @@ the vendor's FW5 migration.
 Dates follow the first recorded build or source commit. Each comparison
 links to the full changes, including tools, tests and packaging.
 
-## Breeze 0.9 / T9 (local test build)
+## Breeze 0.10 / T10 (local test build)
+
+- Check save sizes before loading, separate emulator save names, offer a
+  legacy copy and allow confirmed restores of blank backups.
+- Bound flash polling, verify metadata and stop on write failure. Add
+  mirrored NOR directories, recovery and first-slot Mode B updates.
+- Process IRQ sites across blocks, check patch placement and separate
+  reset and cheat controls. Holding the cheat shortcut toggles once.
+- Keep the SD selection on failed installs and sample L at launch.
+
+## Breeze 0.9 / T9
 
 - Enabled all four [external emulators](EMULATORS.md) by default.
 - Replaced binary allowlists with GBA entry, boot field, fixed byte, game

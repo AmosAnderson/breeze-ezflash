@@ -33,18 +33,17 @@ int bzSaveName(char *s,const char *game) {
     char *ext=strrchr(s,'.');
     if (!ext || ext==s) return 0;
     if (!strcasecmp(ext,".gba")) strcpy(ext,".sav");
-    else if (!strcasecmp(ext,".gb") || !strcasecmp(ext,".gbc") || !strcasecmp(ext,".nes")) strcpy(ext,".esv");
+    else if (!strcasecmp(ext,".gb") || !strcasecmp(ext,".gbc") || !strcasecmp(ext,".nes")
 #ifdef BREEZE_S8
-    // Retain the extension so the same title on GG and SMS has distinct saves.
-    else if (!strcasecmp(ext,".gg") || !strcasecmp(ext,".sms")
+             || !strcasecmp(ext,".gg") || !strcasecmp(ext,".sms")
 #ifdef BREEZE_LYNX
              || !strcasecmp(ext,".lnx")
+#endif
 #endif
     ) {
         if (n>96) return 0;
         strcpy(s+n,".esv");
     }
-#endif
     else return 0;
     return valid(s);
 }
@@ -127,7 +126,9 @@ int bzRecover(const char *s) {
     if(old<0 || !keepInterrupted(p[4],s)) return 0;
     return !old || (sizeOK(length(p[1])) && f_rename(p[1],p[0])==FR_OK);
 }
-static int commit(const char *s,u32 n,int creating) {
+enum SaveIntent { BACKUP, CREATE, RESTORE };
+static int commit(const char *s,u32 n,enum SaveIntent intent) {
+    int creating=intent==CREATE;
     if(!valid(s) || !sizeOK(n) || !setup()) return 0;
     char p[5][132];
     paths(p,s);
@@ -142,7 +143,7 @@ static int commit(const char *s,u32 n,int creating) {
         if(!transfer(p[0],n,CHECK_BLANK,&blank)) return 0;
         u32 j=0;
         while(j<n && pReadCache[j]==pReadCache[0]) ++j;
-        if(!blank && j==n && (pReadCache[0]==0 || pReadCache[0]==255)) return 0;
+        if(intent==BACKUP && !blank && j==n && (pReadCache[0]==0 || pReadCache[0]==255)) return 0;
     }
     if(live ? !removeOld(p[4]) : !keepInterrupted(p[4],s)) return 0;
     FIL f;
@@ -170,7 +171,7 @@ int bzCreate(const char *s,u32 n) {
     if(!n) return 1;
     if(!sizeOK(n)) return 0;
     memset(pReadCache,255,n);
-    return commit(s,n,1);
+    return commit(s,n,CREATE);
 }
 int bzBackup(const char *s,u32 n) {
     if(!sizeOK(n) || !bzRecover(s)) return 0;
@@ -181,14 +182,38 @@ int bzBackup(const char *s,u32 n) {
         ReadSram(SRAMSaver,pReadCache+65536,n-65536);
         SetRampage(0);
     }
-    return commit(s,n,0);
+    return commit(s,n,BACKUP);
 }
-int bzLoad(const char *s) {
+// An old shared file has no owner ID. Copy only on explicit consent.
+int bzPrepareSave(const char *s,const char *game) {
+    if(!bzRecover(s)) { bzNotice("Save recovery failed","Check the microSD card"); return 0; }
+    const char *ext=strrchr(game,'.');
+    if(!ext || (strcasecmp(ext,".gb") && strcasecmp(ext,".gbc") && strcasecmp(ext,".nes"))) return 1;
+    char live[132],legacy[132];
+    sprintf(live,LIVE "%s",s);
+    int current=exists(live);
+    if(current<0) { bzNotice("Cannot check save",s); return 0; }
+    if(current) return 1;
+    sprintf(legacy,LIVE "%.*s.esv",(int)(ext-game),game);
+    int old=exists(legacy);
+    if(old<0) { bzNotice("Cannot check old save",legacy); return 0; }
+    if(!old) return 1;
+    char question[38];
+    sprintf(question,"Copy old .esv for %s game?",ext+1);
+    if(!bzConfirm(question,game))
+        return bzConfirm("Use a new save instead?","B cancels. Old file stays.");
+    if(!transfer(legacy,65536,LOAD_BYTES,NULL) || !commit(s,65536,CREATE)) {
+        bzNotice("Cannot copy legacy save","Expected 65536 bytes");
+        return 0;
+    }
+    return 1;
+}
+int bzLoad(const char *s,u32 n) {
     if(!bzRecover(s)) return 0;
     char live[132];
     sprintf(live,LIVE "%s",s);
-    u32 n=length(live);
     if(!sizeOK(n) || !transfer(live,n,LOAD_BYTES,NULL)) return 0;
+    Bank_Switching(0);
     SetRampage(0);
     WriteSram(SRAMSaver,pReadCache,n>65536 ? 65536 : n);
     if(n>65536) {
@@ -203,7 +228,7 @@ int bzRestoreSlot(const char *s,int slot) {
     char p[5][132];
     paths(p,s);
     u32 n=length(p[slot]);
-    return sizeOK(n) && transfer(p[slot],n,LOAD_BYTES,NULL) && commit(s,n,0);
+    return sizeOK(n) && transfer(p[slot],n,LOAD_BYTES,NULL) && commit(s,n,RESTORE);
 }
 void bzSaveRestore(const char *game) {
     char s[104],p[5][132];
@@ -233,7 +258,9 @@ void bzSaveRestore(const char *game) {
             if(bzDemo) { bzNotice("Preview only","No save data changed"); return; }
             u32 n=length(p[row]);
             if(!sizeOK(n)) continue;
-            if(!bzConfirm("Restore this backup?","Current save moves to slot 1")) continue;
+            int blank;
+            if(!transfer(p[row],n,CHECK_BLANK,&blank)) { bzNotice("Cannot read backup",s); continue; }
+            if(!bzConfirm(blank?"Restore a blank save?":"Restore this backup?","Current save moves to slot 1")) continue;
             int ok=bzRestoreSlot(s,row);
             bzNotice(ok?"Backup restored":"Restore failed",ok?"Ready to play":"Check the card and save size");
             return;
@@ -258,5 +285,6 @@ void bzPending(void) {
     }
 done:
     memset(SAV_info_buffer,0,512);
-    Save_sav_info(SAV_info_buffer,512);
+    while(!Save_sav_info(SAV_info_buffer,512))
+        bzNotice("Save marker clear failed","B retries. Check cartridge.");
 }

@@ -176,8 +176,22 @@ static void usage(u32 *free,u32 *best) {
         else { ++*free; if(++run>*best)*best=run; }
     }
 }
+static int list(const char *,const char **,int,int);
 void bzSpace(void) {
-    if(nor_error){bzNotice(nor_error,"No changes made");return;}
+    if(nor_error) {
+        if(bzDemo) { bzNotice(nor_error,"Preview only"); return; }
+        const char *actions[]={"Repair NOR catalog","Erase all NOR games"};
+        int action=list("NOR RECOVERY",actions,2,0);
+        if(action==0 && bzConfirm(nor_error,"Attempt NOR catalog repair?")) {
+            int ok=RepairCatalog();
+            if(Check_NOR_flash() && ok) bzNotice("Catalog restored","Check your games");
+            else bzNotice("Repair failed","Check cartridge and catalog");
+        } else if(action==1 && bzConfirm("Erase ALL games on NOR?","This cannot be undone.")) {
+            FormatNor();
+            Check_NOR_flash();
+        }
+        return;
+    }
     u32 free,best;usage(&free,&best);
     char line[38];
     bzHeader(NOR_list);
@@ -317,7 +331,7 @@ static void draw(int page,int pos,int top,int count) {
             Check_file_type((char*)item(page,pos))==0;
     if(!count) {
         bzText(page==NOR_list?(nor_error?nor_error:"NOR empty"):"Folder empty",12,66,BZ_INK);
-        bzText("Start  Library menu",12,84,bzAccent);
+        bzText(page==NOR_list && nor_error?"Start > NOR storage":"Start  Library menu",12,84,bzAccent);
     }
     for(int i=0;i<ROWS && i+top<count;i++)drawRow(page,i,i+top,i+top==pos,art,0);
     footer(page,pos,count);
@@ -453,7 +467,7 @@ static void quick(int *page,unsigned idx,int count) {
         else if(row==2)toggle(key);
         else bzSaveRestore(item(*page,idx));
     }
-    if(row==4)bzSpace();
+    if(row==4){bzSpace();refresh();}
     if(row==5)options();
     if(row==6)bzHelp();
 }

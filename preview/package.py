@@ -1,4 +1,4 @@
-"""Build the Breeze 0.9 / T9 kernel-only update from the repository root."""
+"""Build the Breeze 0.10 / T10 kernel-only update from the repository root."""
 from hashlib import sha256
 from pathlib import Path
 import subprocess
@@ -39,7 +39,7 @@ require(192 < len(code) < 0x100000 and code[:4] == bytes.fromhex("2e0000ea"), "B
 require((b"/BREEZE/EMU/s8gba.gba" in code)==s8, "Unexpected S8 profile")
 for path in (b"/BREEZE/EMU/lodjurgba.gba", b"/BREEZE/EMU/lynxboot.img"):
     require((path in code)==lynx, "Unexpected Lynx profile")
-version = b"Breeze 0.9 / T9" if lynx else b"Breeze T9 / S8" if s8 else b"Breeze T9 / B1"
+version = b"Breeze 0.10 / T10" if lynx else b"Breeze T10 / S8" if s8 else b"Breeze T10 / B1"
 for name in (b"pocketnes.gba", b"jagoombacolor.gba"):
     require(b"/BREEZE/EMU/" + name in code, "Missing external emulator path")
 require(not any(tag in code for tag in (b"PocketNES 2013-", b"PocketNES 2020-", b"Jagoomba Color v")), "Embedded emulator found")
@@ -63,7 +63,7 @@ with TemporaryDirectory(dir="build") as folder:
     package = (work / "ezairkernel.bin").read_bytes()
 require(package == code.ljust(0x100000, b"\0") + assets, "Linker output mismatch")
 require(len(package) == 0x2066A0, "Incorrect update length")
-dest = Path("build/Breeze-0.9-T9" if lynx else "build/Breeze-T9-S8" if s8 else "build/Breeze-T9-B1")
+dest = Path("build/Breeze-0.10-T10" if lynx else "build/Breeze-T10-S8" if s8 else "build/Breeze-T10-B1")
 dest.mkdir(parents=True, exist_ok=True)
 target = dest / "ezairkernel.bin"
 require(not target.exists() or target.read_bytes() == package, "Existing release differs. Use a new version.")

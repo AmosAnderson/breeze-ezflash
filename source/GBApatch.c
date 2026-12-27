@@ -18,7 +18,6 @@
 
 u32 windows_offset;
 u32 is_NORpatch;
-u32 g_Offset;
 u32 is_Nes;
 u32 Nes_index;
 u32 Nes_index_17_patch;
@@ -30,8 +29,6 @@ u32 w_rts_on;
 u32 w_sleep_on;
 u32 w_cheat_on;
 
-SPatchInfo2 iPatchInfo2[EMax];
-u32 iCount2;
 extern ST_entry pCHEAT[];
 
 #define sizeofa(array) (sizeof(array)/sizeof(array[0]))
@@ -213,44 +210,33 @@ bool PatchNes(u32 *Data)
   return res;
 }
 //---------------------------------------------------------------------------------
-void Add2(u32 anOffset, u32 aValue)
+// Table entries are word offsets. Only redirect matching literals at known
+// sites for catalogued games. Other titles retain the generic IRQ scan.
+static const int *irqSites(u32 code)
 {
-	if (iCount2<(EMax))
-	{
-		anOffset = anOffset+ g_Offset ;
-		SPatchInfo2 info = { anOffset,aValue };
-		iPatchInfo2[iCount2++] = info;
-	} 
-}
-//------------------------------------------------------------------
-void IWRAM_CODE PatchInternal(u32* Data,int iSize,u32 offset)
-{
-  u32 search_size=iSize/4;
-  g_Offset = offset/4;
-  if(offset==0)
-  {
-	  EA_offset = Data[0] & 0xFFFFFF;
-	  
-	  iCount2 = 0;
-	  memset(iPatchInfo2, 0x00, sizeof(iPatchInfo2));//2025
-  }
-  
-  for(u32 ii=0;ii<search_size;ii++)
-  {
-    switch(Data[ii])
-    {
-      case 0x3007FFC: // IRQ handler
-        {
-          Add2(ii, 0x3007FF4);//0x3007FFCµÄÎ»ÖÃ
-        }
-        break;
-      case 0x3FFFFFC: // IRQ handler
-        {
-          Add2(ii, 0x3007FF4);
-        }
-        break;
+    for(u32 i=0; i+2<=sizeofa(reset_table); ) {
+        u32 count=reset_table[i+1];
+        if(count>sizeofa(reset_table)-i-2) break;
+        if((u32)reset_table[i]==code && count) return reset_table+i+1;
+        i+=count+2;
     }
-  }
+    return NULL;
+}
+
+void PatchInternal(u32 *data,int size,u32 offset)
+{
+    static const int *sites;
+    if(!offset) {
+        EA_offset=data[0]&0xffffff;
+        sites=irqSites(data[0xac/4]);
+    }
+    u32 first=offset/4, words=size/4;
+    u32 count=sites ? sites[0] : words;
+    for(u32 i=0;i<count;i++) {
+        u32 j=sites ? (u32)sites[i+1]-first : i;
+        if(j<words && (data[j]==0x03007ffc || data[j]==0x03fffffc))
+            data[j]=0x03007ff4;
+    }
 }
 //------------------------------------------------------------------
 static u32 patchBytes(void)
@@ -268,46 +254,28 @@ int PlanNorPatch(const u8 *tail, u32 romsize, BYTE saveMODE, u32 *writeSize)
     if (!size || romsize < 0xc0 || romsize > PATCH_LIMIT) return 0;
 
     u32 page = (romsize - 1) & ~(PATCH_WINDOW - 1);
-    u32 count = romsize - page;
+    u32 limit = ((saveMODE==0x21 || saveMODE==0x22 || saveMODE==0x23) &&
+                 romsize<=0x1000000) ? 0x1000000 : PATCH_LIMIT;
     iTrimSize = (romsize + 15) & ~15u;
-    if (count > 1) {
-        // Preserve the stock padding scan, skipping the final byte.
-        u32 i = count - 2;
-        u32 stop = i > PATCH_RESERVE + 16 ? i - PATCH_RESERVE - 16 : 0;
-        u8 fill = tail[i];
-        while (i > stop && tail[i] == fill) --i;
-        u32 trimmed = (page + i + 4 + 16) & ~15u;
-        if (trimmed >= 0xc0 && trimmed < iTrimSize) iTrimSize = trimmed;
-    }
-    if ((iTrimSize & (PATCH_WINDOW - 1)) + size > PATCH_WINDOW)
+    if ((iTrimSize & (PATCH_WINDOW-1)) + size > PATCH_WINDOW)
         iTrimSize = page + PATCH_WINDOW;
+    if(iTrimSize > limit-size) {
+        // Never infer free space from repeated game data. At the address
+        // ceiling accept only an erased suffix, including the final byte.
+        iTrimSize=(romsize-size)&~15u;
+        if(iTrimSize<page+16) return 0;
+        for(u32 i=iTrimSize-16;i<romsize;i++)
+            if(tail[i-page]!=0xff) return 0;
+    }
 
-    Patch_SpecialROM_TrimSize();
-    // Known-game offsets can be outside a shortened copy of the ROM.
-    if (iTrimSize > PATCH_LIMIT - size ||
-        (iTrimSize & (PATCH_WINDOW - 1)) + size > PATCH_WINDOW ||
-        (iTrimSize & ~(PATCH_WINDOW - 1)) > page + PATCH_WINDOW) return 0;
-    if ((saveMODE == 0x21 || saveMODE == 0x22) && romsize <= 0x1000000 &&
-        iTrimSize + size > 0x1000000) return 0;
 
     *writeSize = iTrimSize + size > romsize ? iTrimSize + size : romsize;
     return 1;
 }
 //------------------------------------------------------------------
-void Patch_B_address(void)
-{
-	if (!iCount2) return;
-	//u32 B_install_handler;
-
-	for (u32 ii = 0; ii<iCount2; ii++)
-	{
-		Write(iPatchInfo2[ii].iOffset*4, (u8*)&(iPatchInfo2[ii].iValue), sizeof(iPatchInfo2[ii].iValue));
-	}	
-}
 //------------------------------------------------------------------
 void Patch_Reset_Cheat(u32 *Data)
 {	    
-	Patch_B_address();
     u32 copysize = patchBytes();
     if (!copysize || iTrimSize - windows_offset >= PATCH_WINDOW) return;
 	u32 Return_address = 0x8000000+ EA_offset*4 + 8;
@@ -328,6 +296,8 @@ void Patch_Reset_Cheat(u32 *Data)
 
 	//cheat
 	
+    u32 flags = (gl_reset_on==1) | ((gl_cheat_on==1)<<1);
+    *(vu32*)(patchbuffer+((u8*)Hook_flags-p_patch_start))=flags;
 	u32 cheat_count_offset = (u8*)Cheat_count - p_patch_start;		
 	*(vu32*)(patchbuffer+cheat_count_offset) = gl_cheat_count;	
 	
@@ -434,56 +404,6 @@ void GBApatch_NOR(u32* address,int filesize,u32 offset)
 	}
 }
 //------------------------------------------------------------------
-void make_pat_name(TCHAR*patnamebuf,TCHAR* gamefilename)
-{
-	memcpy(patnamebuf,gamefilename,100);
-	u32 len=strlen(patnamebuf);
-	patnamebuf[len-3] = 'p';
-	patnamebuf[len-2] = 'a';
-	patnamebuf[len-1] = 't';	
-}
-//------------------------------------------------------------------
-//------------------------------------------------------------------
-void Make_pat_file(TCHAR* gamefilename)
-{
-	u32 res;
-	u32 written;
-	u32 w_buffer[16];
-	
-	res = f_mkdir("/PATCH");
-	res=f_chdir("/PATCH");
-	
-	memset(w_buffer, 0x00, sizeof(w_buffer));
-
-	if(res == FR_OK){
-		TCHAR patnamebuf[100];	
-		make_pat_name(patnamebuf,gamefilename);
-
-		res = f_open(&gfile,patnamebuf, FA_WRITE | FA_OPEN_ALWAYS);
-		if(res == FR_OK)
-		{	
-			f_lseek(&gfile, 0x0000);
-			res=f_write(&gfile, (void*)iPatchInfo2, sizeof(iPatchInfo2), (UINT*)&written);
-			w_buffer[0] = is_NORpatch;
-			w_buffer[1] = windows_offset;
-			w_buffer[2] = is_Nes;
-			w_buffer[3] = Nes_index;
-			w_buffer[4] = g_Offset;
-			w_buffer[5] = iCount2;
-			w_buffer[6] = iTrimSize;
-			w_buffer[7] = EA_offset;
-
-			w_buffer[8] = gl_reset_on;
-			//w_buffer[9] = gl_rts_on;
-			//w_buffer[10] = gl_sleep_on;
-			w_buffer[11] = gl_cheat_on;
-					
-			res=f_write(&gfile, (void*)w_buffer, sizeof(w_buffer), (UINT*)&written);
-			f_close(&gfile);
-		}
-	}
-	res=f_chdir("/");
-}
 //------------------------------------------------------------------
 #define MDE_PATH_SIZE (sizeof SAVER_FOLDER + 100)
 static int make_mde_name(TCHAR *path, const TCHAR *game)
@@ -517,118 +437,6 @@ u8 Make_mde_file(TCHAR *gamefilename,u8 Save_num)
     int ok = f_write(&gfile,data,sizeof data,&written) == FR_OK && written == sizeof data;
     return f_close(&gfile) == FR_OK && ok ? 0 : 2;
 }
-//------------------------------------------------------------------
-u32 use_internal_engine(u8 gamecode[])
-{
-	u32 i;
-	u32 count0x3007FFC=0;
-	u32 result=0;
-	
-	g_Offset = 0;
-	
-	dmaCopy((void*)reset_table, (void*)pReadCache, sizeof(reset_table));
-	for(i=0;i<sizeof(reset_table)/4;i++)
-	{
-		count0x3007FFC = ((vu32*)pReadCache)[i+1];				
-
-		if( ((vu32*)pReadCache)[i] == *(vu32*)gamecode )
-		{	
-			result =1;			
-			break;
-		}
-		i += (count0x3007FFC+1);
-	}	
-	if(result==0)	return 0;
-		
-	#ifdef DEBUG
-		//DEBUG_printf("%d: %X VS %X %x",i,((vu32*)pReadCache)[i],*(vu32*)gamecode,count0x3007FFC);
-		//wait_btn();	
-	#endif
-	i += 2;
-	iCount2 = 0;
-  for(u32 ii=0;ii<count0x3007FFC;ii++)
-  {
-      Add2(((vu32*)pReadCache)[i+ii], 0x3007FF4);//0x3007FFC offset
-  }
-	return result;
-}
-//------------------------------------------------------------------
-//------------------------------------------------------------------
-void Patch_SpecialROM_TrimSize(void)
-{
-	switch(*(u32*)GAMECODE)
-	{
-	case 0x4A4D4F41://1058 - Disney Sports - Motocross(JP)
-	case 0x504D4F41://1068 - Disney Sports - Motocross(EU)
-		iTrimSize = 0xFE3000;
-		break;
-	case 0x4A494442://1176 - Koinu to Issho - Aijou Monogatari(JP)
-	case 0x4A324942://1741 - Koinu to Issho 2(JP)	
-	case 0x454A4142://1864 - Banjo Pilot(US)
-	case 0x504A4142://1899 - Banjo Pilot(EU)		
-	case 0x4A324D42://2045 - Momotarou Densetsu G - Gold Deck wo Tsukure!(JP)
-	case 0x4A464842://2071 - Twin Series 4 - Hamu Hamu Monster EX + F Puzzle Hamusuta(JP)		
-	case 0x50514442://2214 - Donkey Kong Country 3(EU)
-	case 0x45514442://2220 - Donkey Kong Country 3(US)	
-	case 0x4A514442://2270 - Super Donkey Kong Country 3(JP)	
-	case 0x4A564642://2286 - Twin Series 1 - Mezase Debut! Fashion Designer Monogatari + Kawaii Pet Game Gallery 2(JP)
-	case 0x4A575A42://2335 - Akagi(JP)
-	case 0x50385442://2342 - 2 Games in 1 - Teenage Mutant Ninja Turtles + Teenage Mutant Ninja Turtles 2 - Battle Nexus(EU)
-	case 0x50384E41://2351 - Tales of Phantasia(EU)
-	case 0x4A534842://2457 - Hamster Monogatari 3EX + 4 Special(JP)
-	case 0x45385442://2526 - 2 Games in 1 - Teenage Mutant Ninja Turtles + Teenage Mutant Ninja Turtles 2 - Battle Nexus(US)			
-		iTrimSize = 0xFE4000;
-		break;
-	case 0x45505342://1553 - Spider-Man 2(UE)
-	case 0x58505342://1565 - Spider-Man 2(EU)		
-	case 0x49505342://1657 - Spider-Man 2(IT).zip
-	case 0x45585142://2618 - Superman Returns - Fortress of Solitude(UE)
-		iTrimSize = 0xFE1000;
-		break;
-	case 0x44504C42://1815 - 2 Games in 1 - Disneys Konig der Lowen + Disneys Prinzessinnen(DE)
-		iTrimSize = 0x3A9FD0;
-		break;
-	case 0x46504C42://1827 - 2 Games in 1 - Roi Lion, Le + Disney Princesse(FR)
-		iTrimSize = 0x5ABF00;
-		break;
-	case 0x58424C42://1867 - 2 Games in 1 - Brother Bear + Lion King, The(EU)
-		iTrimSize = 0xFFB510;
-		break;
-	case 0x50413542://2053 - 2 Games in 1 - Spyro - Season of Ice + Crash Bandicoot 2 - N-Tranced(EU)
-		iTrimSize = 0x5E3CC0;
-		break;	
-	case 0x45533842://2394 - 2 Games in 1 - Spyro - Season of Ice + Spyro 2 - Season of Flame(US)
-		iTrimSize = 0x7CFF00;
-		break;		
-	case 0x46425742://2503 - 2 Games in 1 - Disney Princesse + Frere des Ours(FR) cant work
-		iTrimSize = 0x7FF000;
-		break;			
-	case 0x49425742://2703 - 2 Games in 1 - Disney Principesse + Koda, Fratello Orso(IT) cant work
-		iTrimSize = 0x7FEC30;
-		break;	
-	case 0x44425742://2009 - 2 Games in 1 - Disneys Prinzessinnen + Baren Bruder(DE)
-	case 0x53425742://2012 - 2 Games in 1 - Disney Princesas + Hermano Oso(ES)
-		iTrimSize = 0x731000;
-		break;
-	case 0x53434B42://2361 - Shin-chan - Aventuras en Cineland(ES)
-		iTrimSize = 0xAFF000;
-		break;
-	case 0x50504C42://2745 - 2 Games in 1 - Lion King, The + Disney Princess(EU)
-	case 0x50425742://2780 - 2 Games in 1 - Disney Princess + Brother Bear(EU)		
-		iTrimSize = 0x738000;
-		break;
-	case 0x4A553341://A3UJ
-			iTrimSize = 0x1F90000;
-		break;
-	case 0x45343242://B24E 2485 - Pokemon Mystery Dungeon - Red Rescue Team(US)
-			iTrimSize = 0x1FFD750;
-		break;
-	case 0x45555942://BYUE 2598 - Yggdra Union - We'll Never Fight Alone(US)
-			iTrimSize = 0x1FFF000;
-		break;
-	}
-}
-//------------------------------------------------------------------
 //------------------------------------------------------------------
 void Patch_somegame(u32 *Data)
 {

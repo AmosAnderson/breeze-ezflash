@@ -42,13 +42,13 @@ spec.write_text(f"*link:\n+ -T {(crt/'gba_cart.ld').as_posix()} --gc-sections\n\
 if preview:
  objs += [P('preview/menu.c')]+['-Wl,--wrap='+f for f in 'main Load_Thumbnail rtc_get rtc_enable rtc_disenable rtc_set Read_SET_info Save_SET_info'.split()]
 if nor_test:
- objs += [P('preview/nor_test.c'),'-Wl,--wrap=main']
+ objs += [P('preview/nor_test.c')]+['-Wl,--wrap='+f for f in 'main Read_SET_info Read_S98NOR_ID Save_info_2_NOR Save_SET_info'.split()]
 if save_test:
- objs += [P('preview/save_test.c')]+['-Wl,--wrap='+f for f in 'main disk_read disk_write get_fattime SetRampage ReadSram WriteSram'.split()]
+ objs += [P('preview/save_test.c')]+['-Wl,--wrap='+f for f in 'main disk_read disk_write get_fattime SetRampage ReadSram WriteSram Bank_Switching Save_sav_info bzNotice bzConfirm'.split()]
 if art_test:
  objs += [P('preview/art_test.c')]+['-Wl,--wrap='+f for f in 'main disk_read disk_write get_fattime rtc_enable rtc_gettime rtc_disenable'.split()]
 if emu_test:
- wraps = 'main disk_read disk_write get_fattime Check_NOR_flash Find_NOR_space Block_Erase WriteFlash_with64word bzVerify bzCompareBlock Save_NORgame_info Save_NOR_FAT_info'
+ wraps = 'main disk_read disk_write get_fattime Check_NOR_flash Find_NOR_space Block_Erase WriteFlash_with64word bzVerify bzCompareBlock CommitCatalog Read_S98NOR_ID'
  objs += [P('preview/emu_test.c')]+['-Wl,--wrap='+f for f in wraps.split()]
 elf=out/('emu-test.elf' if emu_test else 'art-test.elf' if art_test else 'save-test.elf' if save_test else 'nor-test.elf' if nor_test else 'preview.elf' if preview else 'air.elf')
 run(gcc,*[f for f in flags if f != '-fstack-usage'],out/'heap.c','-Wl,--defsym=end=__end__','-specs='+str(spec),'-specs=nosys.specs','-Wl,-Map,'+str(elf.with_suffix('.map')),*objs,'-o',elf)
@@ -67,10 +67,10 @@ print(run(gcc.replace('gcc.exe','size.exe'),elf))
 
 if preview:
  data=bytearray((out/'demo.gba').read_bytes())
- data[0xa0:0xb0]=b'BREEZE T9   ' + b'APVE'
+ data[0xa0:0xb0]=b'BREEZE T10  ' + b'APVE'
  data[0xbd]=(-sum(data[0xa0:0xbd])-25)&255
  from theme import resource
  image=resource(P('image.bin').read_bytes())
  assert len(data)<0x100000
  data=data.ljust(0x100000,b'\xff')+bytes(0x2648)+image[0x2648:0x94450]
- P('build/Breeze-T9.gba').write_bytes(data)
+ P('build/Breeze-T10.gba').write_bytes(data)

@@ -84,6 +84,9 @@ REG_WAITCNT		= 0x204
 @;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;	
 	.arm
 CHEAT_ReplaceIRQ_start:
+    ldr r2,CheatStatePtr
+    mov r3,#0
+    str r3,[r2]
 	MOV             R0, #0x4000000
 	ADR             R1, CHEAT_irq
 	STR             R1, [R0,#-4] @; 0x3FFFFFC = RTS_irq;
@@ -97,33 +100,42 @@ CHEAT_Return_address_L:
 spend_0x80:
 	.word 0x0203FE00   @; default
 @;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+    .global Hook_flags
+Hook_flags:
+    .word 0
+CheatStatePtr:
+    .word 0x03007FE0
 CHEAT_irq:
-	LDR			R1, [R0,#0x200]
-	TST			R1, #0x10000
-	TSTEQ		R1, #0x10000000
-	LDREQ		PC, [R0,#-0xC]			@;old_interrupt_handler
-
-	ldr 		r2,[r0,#REG_P1]
-	bic 		r2,r2,#0xFF000000
-	bic 		r2,r2,#0x00FF0000
-	
-	@;adr r3,Reset_key @
-	@;ldr r3,[r3]
-	cmp r2,#0xF7		@;L+R+start		
-	beq reset_now	
-
-	@;adr r3,Cheat_key @
-	@;ldr r3,[r3]
-	cmp r2,#0xFB  @		@;L+R+select	
-	beq Set_cheat_switch	
-
-
-	@;check cheat
-	adrl 		r2,CheatONOFF
-	ldr 		r2,[r2]
-	ldr 		r2,[r2] @	
-	cmp 		r2,#1
-	bne 		nocheat
+    ldr r1,[r0,#0x200]
+    tst r1,#0x10000
+    tsteq r1,#0x10000000
+    ldreq pc,[r0,#-0xC]
+    ldr r2,[r0,#REG_P1]
+    bic r2,r2,#0xff000000
+    bic r2,r2,#0xff0000
+    ldr r1,Hook_flags
+    tst r1,#1
+    beq check_cheats
+    cmp r2,#0xf7
+    beq reset_now
+check_cheats:
+    tst r1,#2
+    beq nocheat
+    ldr r1,CheatStatePtr
+    ldr r3,[r1]
+    @ bit 0 enables codes, bit 1 remembers a held shortcut
+    cmp r2,#0xfb
+    bne released
+    tst r3,#2
+    eoreq r3,r3,#1
+    orr r3,r3,#2
+    b store_state
+released:
+    bic r3,r3,#2
+store_state:
+    str r3,[r1]
+    tst r3,#1
+    beq nocheat
 	stmfd   SP!, {r4-r6}	
 	adrl 		r5,CHEAT
 	adrl		r6,Cheat_count
@@ -210,43 +222,8 @@ reset_end:
 @;------------------------------------------------------
 @;------------------------------------------------------
 @;------------------------------------------------------
-Set_cheat_switch:
-	mov		r3,#0x4000000
-	mov 	r2,#0
-	strh 	r2,[r3,#208]
-	
-	ADR r2,CheatONOFF
-	ldr	r2,[r2]
-	ldr r3,[r2]
-	cmp r3,#1
-	beq call_CheatOFF
-	@;set on
-	@;===================================================	
-call_CheatON:
-	mov r3,#1
-set_Cheat:
-	ADR r2,CheatONOFF
-	ldr	r2,[r2]
-	str r3,[r2]
-	
-	mov		r3,#0x4000000
-	mov 	r2,#1
-	strh 	r2,[r3,#208]
-	b nocheat
-	@;===================================================		
-call_CheatOFF:
-	mov r3,#0
-	b   set_Cheat
-
-	.ltorg	
-	@;--------------
-CheatONOFF:	
-	.word	 0x03007FE0
-	@;===================================================	
-
-	.align	
-;CHEAT_switch: 
-	;.word 0x00000000
+    .ltorg
+    .align
 Cheat_count:
 	.word 0x00000000	
 no_CHEAT_end:

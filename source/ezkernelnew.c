@@ -32,7 +32,7 @@ FM_Folder_FS pFolder[MAX_folder]EWRAM_BSS;
 FM_FILE_FS pFilename_temp;
 
 u32 FAT_table_buffer[FAT_table_size/4]EWRAM_BSS;
-u8 pReadCache [MAX_pReadCache_size]EWRAM_BSS;
+u8 pReadCache [MAX_pReadCache_size]EWRAM_BSS __attribute__((aligned(4)));
 
 u8 NOR_FAT_buffer[NOR_FAT_SIZE] EWRAM_BSS __attribute__((aligned(2)));
 
@@ -364,7 +364,7 @@ void CheckSwitch(void)
 }
 //---------------------------------------------------------------------------------
 
-// Breeze T9 reads external emulators only during NOR installation.
+// Breeze T10 reads external emulators only during NOR installation.
 #ifdef BREEZE_LYNX
 enum { EMU_GG=4, EMU_SMS=5, EMU_LYNX=6, EMU_LAST=EMU_LYNX };
 #elif defined(BREEZE_S8)
@@ -476,8 +476,7 @@ static int readEmulator(FIL *file,u32 type,u32 *tailCRC) {
 }
 
 static int IWRAM_CODE programEmuBlock(u32 address) {
-    Block_Erase(address);
-    WriteFlash_with64word(address,pReadCache,MAX_pReadCache_size);
+    if(!Block_Erase(address) || !WriteFlash_with64word(address,pReadCache,MAX_pReadCache_size)) return 0;
     return !bzVerify() || bzCompareBlock(address,pReadCache);
 }
 
@@ -486,9 +485,9 @@ u32 IWRAM_CODE LoadEMU2NOR(TCHAR *filename, u32 NORaddress,u32 is_EMU)
     FM_NOR_FS entry = {0};
     FIL core;
     if (is_EMU<1 || is_EMU>EMU_LAST || strlen(filename)>=sizeof entry.filename) return 1;
-#ifdef BREEZE_S8
-    if (is_EMU>=EMU_GG && strlen(filename)>96) return 8;
-#endif
+    char key[104];
+    if(!bzSaveName(key,filename)) return 8;
+    if(Read_S98NOR_ID()!=NOR_ID) return 4;
     FRESULT opened=f_open(&core,emuPath(is_EMU),FA_READ);
     if (opened!=FR_OK) return opened==FR_NO_FILE || opened==FR_NO_PATH ? 6 : 1;
     u32 tailCRC=0;
@@ -577,9 +576,7 @@ u32 IWRAM_CODE LoadEMU2NOR(TCHAR *filename, u32 NORaddress,u32 is_EMU)
     entry.reserved1=is_EMU;
     strcpy(entry.filename,filename);
     pNorFS[game_total_NOR]=entry;
-    Save_NORgame_info((u16*)pNorFS,sizeof pNorFS);
-    Save_NOR_FAT_info();
-    result=0;
+    result=CommitCatalog() ? 0 : 4;
 done:
     if (result && reserved)
         memset(NOR_FAT_buffer+((address-First_game_address)>>17),0,reserved);
@@ -761,28 +758,38 @@ u32 Get_savefilesize(BYTE saveMODE)
 u8 Process_savefile(u32 is_EMU,TCHAR *pfilename,u32 gamefilesize,BYTE saveMODE)
 {
 	u32 res;
-	u32 savefilesize=0;	
-
+    u32 savefilesize=Get_savefilesize(is_EMU ? 0xee : saveMODE);
     TCHAR savfilename[104];
-    if(f_chdir(SAVER_FOLDER)!=FR_OK || !bzSaveName(savfilename,pfilename) || !bzRecover(savfilename))return 2;
-    res=f_open(&gfile,savfilename,FA_READ);
-    if(res==FR_OK) {
-        int valid=f_size(&gfile)>0 && f_size(&gfile)<=131072 && !(f_size(&gfile)&511);
-        savefilesize=f_size(&gfile);
-        if(f_close(&gfile)!=FR_OK || !valid)return 4;
-    } else if(res==FR_NO_FILE){
-        savefilesize=Get_savefilesize(saveMODE);
-        ShowbootProgress(gl_make_sav);
-        if(!bzCreate(savfilename,savefilesize))return 5;
-    } else return 4;
+    if(is_EMU && strlen(pfilename)>96) {
+        bzNotice("Name too long for new save","Shorten name and reinstall");
+        return 7;
+    }
     if(savefilesize) {
-        Bank_Switching(0);
-        if(!bzLoad(savfilename))return 4;
+        if(f_chdir(SAVER_FOLDER)!=FR_OK || !bzSaveName(savfilename,pfilename)) return 2;
+        if(!bzPrepareSave(savfilename,pfilename)) return 7;
+        res=f_open(&gfile,savfilename,FA_READ);
+        if(res==FR_OK) {
+            u32 actual=f_size(&gfile);
+            if(f_close(&gfile)!=FR_OK) return 4;
+            if(actual!=savefilesize) {
+                char detail[42];
+                sprintf(detail,"%lu bytes, need %lu",actual,savefilesize);
+                bzNotice("Save size mismatch",detail);
+                return 7;
+            }
+        } else if(res==FR_NO_FILE) {
+            ShowbootProgress(gl_make_sav);
+            if(!bzCreate(savfilename,savefilesize)) return 5;
+        } else return 4;
+        if(!bzLoad(savfilename,savefilesize))return 4;
         memset(SAV_info_buffer,0,sizeof SAV_info_buffer);
         SAV_info_buffer[0]=0x11;
         SAV_info_buffer[1]=savefilesize>>9;
         strcpy((char*)&SAV_info_buffer[2],savfilename);
-        Save_sav_info(SAV_info_buffer,0x200);
+        if(!Save_sav_info(SAV_info_buffer,0x200)) {
+            bzNotice("Save marker write failed","Launch stopped. Check cartridge.");
+            return 7;
+        }
     }
 
 	if(is_EMU) saveMODE = 0x10;
@@ -792,7 +799,7 @@ u8 Process_savefile(u32 is_EMU,TCHAR *pfilename,u32 gamefilesize,BYTE saveMODE)
 	FAT_table_buffer[0x1F0/4] = gamefilesize;//size
 	FAT_table_buffer[0x1F4/4] = DMA_COPY_MODE;  //rom copy to psram
 	FAT_table_buffer[0x1F8/4] = (&EZcardFs)->csize;//0x40;  //secort of cluster
-	FAT_table_buffer[0x1FC/4] = (saveMODE<<24) | savefilesize;  //save mode and save file size
+	FAT_table_buffer[0x1FC/4] = ((u32)saveMODE<<24) | savefilesize;  //save mode and save file size
 	//DEBUG_printf(" %08X %08X ", FAT_table_buffer[0],FAT_table_buffer[1]);
 	//DEBUG_printf(" %08X %08X ", FAT_table_buffer[2],FAT_table_buffer[3]);
 	//DEBUG_printf(" %08X %08X ", FAT_table_buffer[4],FAT_table_buffer[5]);
@@ -805,21 +812,6 @@ u8 Process_savefile(u32 is_EMU,TCHAR *pfilename,u32 gamefilesize,BYTE saveMODE)
 }
 //---------------------------------------------------------------------------------
 
-void Set_saveMODE(BYTE saveMODE)
-{
-	u32 address;
-	for(address=0;address < address_max;address++)
-	{
-		SET_info_buffer[address] = Read_SET_info(address);
-	}
-	
-	SET_info_buffer[address_saveMODE] = saveMODE;
-
-
-	
-	//save to nor 
-	Save_SET_info(SET_info_buffer,0x200);
-}
 //---------------------------------------------------------------------------------
 //---------------------------------------------------------------------------------
 //---------------------------------------------------------------------------------
@@ -878,6 +870,7 @@ void Boot_NOR_game(u32 show_offset,	u32 file_select,u32 key_L)
 	ShowbootProgress(gl_check_sav);				
 	//memcpy(savfilename,pfilename,100);
 	error_num = Process_savefile(is_EMU,pfilename,gamefilesize,SAVEMODE);
+    if(error_num==7) return; // Save dialog already handled.
 	if(error_num != 0){
 		Show_error_num(error_num);
 		return;
@@ -902,8 +895,11 @@ static u8 FRAM_save_op(u32 index,u8 op) {
     char name[104];
     if(!bzSaveName(name,pNorFS[index].filename))return 3;
     if(!bzConfirm(op==OP_LOAD?"Load save into FRAM?":"Back up FRAM to SD?",name))return 0;
-    Bank_Switching(0);
-    int ok=op==OP_LOAD?bzLoad(name):bzBackup(name,Get_savefilesize(pNorFS[index].savemode));
+    u32 n=Get_savefilesize(pNorFS[index].reserved1 ? 0xee : pNorFS[index].savemode);
+    if(!n) { bzNotice("No save for this game",name); return 0; }
+    if(!bzPrepareSave(name,pNorFS[index].filename)) return 0;
+    if(op!=OP_LOAD) Bank_Switching(0);
+    int ok=op==OP_LOAD?bzLoad(name,n):bzBackup(name,n);
     bzNotice(ok?(op==OP_LOAD?"Save loaded":"Save backed up"):"Save operation failed",name);
     return 0;
 }
@@ -916,11 +912,9 @@ u8 NOR_list_MENU(u32 show_offset,	u32 file_select)
 	u32 re_menu=1;
 	u16 keysdown;
 	u16 keysup;
-	u16 keys_released;
 
 	//TCHAR *pfilename;
 
-	u32 key_L=0;
 	u8 error_num;
 
 			
@@ -968,68 +962,29 @@ u8 NOR_list_MENU(u32 show_offset,	u32 file_select)
 		{
 			return 0;
 		}
-		else if(keysdown & KEY_L)
-		{
-			key_L = 1;	
-		}
-		/*else if(keys_released & KEY_L)
-		{
-			key_L = 0;
-		}*/
 		else if(keysdown & KEY_A)
 		{
     	if(MENU_line==0){//boot to NOR.page
-				Boot_NOR_game(show_offset,file_select,key_L);
+                Boot_NOR_game(show_offset,file_select,(keysHeld() & KEY_L)!=0);
+                return 0;
 			}
 			else if(MENU_line==1){
 				if (!bzConfirm("Remove from NOR?",pNorFS[show_offset+file_select].filename)) return 0;
-				/*if(show_offset+file_select+1 == game_total_NOR){
-					Block_Erase(gl_norOffset-pNorFS[show_offset+file_select].filesize);
-				}
-				else{
-					DrawHZText12(gl_lastest_game,0,66,118-15,gl_color_delete_geme,1);	
-					wait_btn();
-				}*/
-				u32 thisgame_page = pNorFS[show_offset+file_select].rompage;
-				//DEBUG_printf("show_offset+file_select = %d, Block_Erase  addr =%x   " ,show_offset+file_select,thisgame_page << 17);
-				
-				Block_Erase(thisgame_page << 17);
-				
-				u32 startpage = thisgame_page - (First_game_address>>17);
-				u32 pagesize = pNorFS[show_offset+file_select].filesize>>17  ;
-				
-				//DEBUG_printf("delete page =%x,  pagesize %x",thisgame_page, pagesize );
-				//DEBUG_printf("startpage   =%x   " ,startpage);
-				for(u32 page=0;page < pagesize ;page++)
-				{
-					//DEBUG_printf("delete page =%x" ,page);
-					NOR_FAT_buffer[startpage+page] = 0x00;
-				}	
-
-				//DEBUG_printf("%x %x %x %x" ,NOR_FAT_buffer[0x1e],NOR_FAT_buffer[0x1F],NOR_FAT_buffer[0x20],NOR_FAT_buffer[0x21]);
-						
-				//wait_btn();
-
-				u32 index = show_offset + file_select;
+                u32 index=show_offset+file_select;
+                u32 thisgame_page=pNorFS[index].rompage;
+                u32 startpage=thisgame_page-(First_game_address>>17);
+                memset(NOR_FAT_buffer+startpage,0,pNorFS[index].filesize>>17);
                 memmove(pNorFS + index, pNorFS + index + 1,
                         (game_total_NOR - index - 1) * sizeof *pNorFS);
                 memset(pNorFS + game_total_NOR - 1, 0, sizeof *pNorFS);
-                Save_NORgame_info((u16*)pNorFS,sizeof(FM_NOR_FS)*0x40);
-				
-				Save_NOR_FAT_info();
-				
+                if(!CommitCatalog()) bzNotice("NOR update failed","Check NOR storage");
+                else if(!Block_Erase(thisgame_page << 17)) bzNotice("Removed, erase failed","Check cartridge");
 				return 1;	
 			}
 			else if(MENU_line==2){ //
 				//format all
 				if (!bzConfirm("Erase ALL games on NOR?","This cannot be undone.")) return 0;
                 if (!FormatNor()) return 0;
-				memset(pNorFS,00,sizeof(FM_NOR_FS)*MAX_NOR);
-				Save_NORgame_info((u16*)pNorFS,sizeof(FM_NOR_FS)*MAX_NOR);
-			
-				memset(NOR_FAT_buffer,0x0,NOR_FAT_SIZE);
-				Save_NOR_FAT_info();
-				
 				return 1;				
 			}
 			else if(MENU_line==3){ //load save data to FARM
@@ -1061,7 +1016,7 @@ u8 NOR_list_MENU(u32 show_offset,	u32 file_select)
 static void Show_NOR_error(u32 result)
 {
     Clear(0,140,240,20,gl_color_cheat_black,1);
-    DrawHZText12(result == 3 ? (char*)nor_error : result==4 ? "Verify failed" : result==5 ? "Add-on won't fit" : "NOR or SD error",0,4,144,gl_color_text,1);
+    DrawHZText12(result == 3 ? (char*)nor_error : result==4 ? "NOR write/verify failed" : result==5 ? "Use clean install" : "NOR or SD error",0,4,144,gl_color_text,1);
     DrawHZText12("B: Back",0,190,144,gl_color_text,1);
     wait_btn();
 }
@@ -1185,9 +1140,10 @@ re_show_menu:
 		else if(keysdown & KEY_A)
 		{
 			if(MENU_line==1){//check switch
-				if((gl_reset_on/* |  gl_rts_on| gl_sleep_on*/| gl_cheat_on) == 0)	{
-				 //do nothing
-				}
+				if(gl_reset_on!=1 && gl_cheat_on!=1)	{
+				 bzNotice("Add-ons disabled","Enable reset or cheats first");
+                    return 0;
+                }
 				else break;
 			}
 			else if(MENU_line==3){
@@ -1233,8 +1189,8 @@ re_show_menu:
                 if (res==11) { bzNotice("Missing Lynx BIOS",LYNX_BIOS); return 0; }
                 if (res==12) { bzNotice("Check Lynx BIOS",LYNX_BIOS); return 0; }
 #endif
-#ifdef BREEZE_S8
                 if (res==8) { bzNotice("Shorten game filename","Maximum 96 bytes with extension"); return 0; }
+#ifdef BREEZE_S8
                 if (res==9) { bzNotice("Check Sega ROM","Use raw 8 KiB to 2 MiB files"); return 0; }
 #endif
                 if (res==13) { bzNotice("Image too large","32 MiB including emulator"); return 0; }
@@ -1243,12 +1199,8 @@ re_show_menu:
                     return 0;
                 }
                 if (res && res != 2) { Show_NOR_error(res); return 0; }
-		if(res==2)
-		{
-			bzSpace();
-		}	
-		//SetRompageWithHardReset(0x200,key_L);
-		return 2; //return NOR list
+                if(res==2) { bzSpace(); return 0; }
+                return 2;
 	}		
 	else {	//gba file
 		if(old_Save_num != Save_num){
@@ -1268,10 +1220,6 @@ re_show_menu:
                 if (res && res != 2) { Show_NOR_error(res); return 0; }
 				if(res==0)//ok
 				{
-					if(pNorFS[game_total_NOR].rompage == (First_game_address >> 17))//first game need set saveMODE
-					{
-						Set_saveMODE(SAVEMODE);
-					}
 					return 2;
 				}
 				else if(res==2)
@@ -1290,10 +1238,6 @@ re_show_menu:
                 if (res && res != 2) { Show_NOR_error(res); return 0; }
 				if(res==0)
 				{
-					if(pNorFS[game_total_NOR].rompage == (First_game_address >> 17))//first game need set saveMODE
-					{
-						Set_saveMODE(SAVEMODE);
-					}
 					return 2;
 				}	
 				else if(res==2)

@@ -3,6 +3,7 @@
 #include <string.h>
 #include "ezkernel.h"
 #include "NORflash_OP.h"
+#include "Ezcard_OP.h"
 #include "GBApatch.h"
 #include "showcht.h"
 #include "lang.h"
@@ -12,6 +13,50 @@ extern u32 game_total_NOR;
 extern u16 SET_info_buffer[512];
 extern void Show_ICON_filename_NOR(u32 offset, u32 selected);
 extern void Show_free_space(void);
+
+// The ROM test supplies immutable flash snapshots and records any repair
+// writes in RAM. Failures must stop before touching the next sector.
+static unsigned writes,mode,failAt,badWrite;
+static int testing;
+extern u16 __real_Read_SET_info(u32);
+u16 __wrap_Read_SET_info(u32 i){
+    return testing && i==address_saveMODE ? mode : __real_Read_SET_info(i);
+}
+u16 __wrap_Read_S98NOR_ID(void) {return NOR_ID;}
+int __wrap_Save_SET_info(u16 *data,u32 n) {
+    mode=data[address_saveMODE];
+    writes=writes*10+2;
+    return failAt!=2 && n==512;
+}
+int __wrap_Save_info_2_NOR(u32 offset,u16 *data,u32 n) {
+    unsigned id=offset==NOR_FAT_offset ? 1 : 3;
+    if(id==1) { data+=NOR_FAT_SIZE/2; n-=NOR_FAT_SIZE; }
+    u32 *footer=(u32*)((u8*)data+sizeof pNorFS);
+    if(n!=sizeof pNorFS+8 || footer[0]!=crc32((u8*)data,sizeof pNorFS) ||
+       footer[1]!=0x31435a42 || (id==3 && offset!=NOR_info_offset)) badWrite=1;
+    writes=writes*10+id;
+    return failAt!=id;
+}
+
+static u32 commitTest(void) {
+    testing=1;mode=0xffff;
+    u16 word=0x5a5a;
+    if(FlashReady(&word,0) || !FlashReady(&word,0x5a5a))return __LINE__;
+    memset(pNorFS,0,sizeof pNorFS);
+    pNorFS[4].rompage=64;
+    pNorFS[4].savemode=0x31;
+    for(failAt=1;failAt<=3;failAt++){
+        writes=0;mode=0xffff;
+        if(CommitCatalog() || writes!=(failAt==1?1:failAt==2?12:123))return __LINE__;
+    }
+    failAt=0;
+    if(!CommitCatalog() || mode!=0x31)return __LINE__;
+    pNorFS[4].reserved1=2;
+    if(!CommitCatalog() || mode!=0x10)return __LINE__;
+    pNorFS[4].rompage=66;
+    if(!CommitCatalog() || mode || badWrite)return __LINE__;
+    return 0;
+}
 
 // Exercise the real add-on planner and the in-memory page writer. No erase
 // or program commands are issued by this ROM.
@@ -35,6 +80,11 @@ static u32 patchTest(void)
     pReadCache[0x1fbff] = 0;
     if (!PlanNorPatch(pReadCache, 0x2000000, 0x11, &bytes) ||
         bytes != 0x2000000) return __LINE__;
+    pReadCache[0x1ffff]=0;
+    if(PlanNorPatch(pReadCache,0x2000000,0x11,&bytes)) return __LINE__;
+    memset(pReadCache,0x46,0x20000);
+    if(PlanNorPatch(pReadCache,0x2000000,0x11,&bytes)) return __LINE__;
+    memset(pReadCache,0xff,0x20000);
     pReadCache[0x1fffd] = 0;
     if (PlanNorPatch(pReadCache, 0x2000000, 0x11, &bytes) ||
         PlanNorPatch(pReadCache, 0x1000000, 0x22, &bytes)) return __LINE__;
@@ -46,6 +96,20 @@ static u32 patchTest(void)
     gl_cheat_count = MAX_CHEAT_CODES;
     if (!PlanNorPatch(pReadCache, 0x20000, 0x11, &bytes) ||
         bytes <= 0x20000 || bytes > 0x22000) return __LINE__;
+    for(unsigned block=0;block<2;block++) {
+        for(int i=64;i<144;i++) words[i]=i&1?0x03007ffc:0x03fffffc;
+        PatchInternal(words,0x20000,block*0x20000);
+        for(int i=64;i<144;i++) if(words[i]!=0x03007ff4) return __LINE__;
+    }
+    // Kirby Europe has 42 table sites. Preserve unrelated matching data.
+    words[0xac/4]=0x504b3741;
+    words[0x85]=words[0x86]=0x03007ffc;
+    PatchInternal(words,0x20000,0);
+    if(words[0x85]!=0x03007ff4 || words[0x86]!=0x03007ffc) return __LINE__;
+    words[0x730f]=0x03007ffc;
+    PatchInternal(words,0x20000,0x2f0000*4);
+    if(words[0x730f]!=0x03007ff4) return __LINE__;
+    words[0xac/4]=0;
     words[0] = 0xea00002e;
     PatchInternal(words, 0x20000, 0);
     GBApatch_NOR(words, 0x20000, 0);
@@ -54,6 +118,12 @@ static u32 patchTest(void)
     GBApatch_NOR(words, 0x20000, 0x20000);
     if (memcmp(pReadCache, (void *)CHEAT_ReplaceIRQ_start, 4) ||
         pReadCache[bytes - 0x20000] != 0xff) return __LINE__;
+    for(int flags=1;flags<4;flags++){
+        gl_reset_on=flags&1;
+        gl_cheat_on=flags>>1;
+        GBApatch_NOR(words,0x20000,0x20000);
+        if(*(u32*)(pReadCache+((u8*)Hook_flags-(u8*)CHEAT_ReplaceIRQ_start))!=flags) return __LINE__;
+    }
     // Out-of-window branch targets must not be dereferenced by the NES probe.
     words[0] = 0xeaffffff;
     GBApatch_Cleanrom_NOR(words, 0);
@@ -83,12 +153,18 @@ int __wrap_main(void)
         if (SET_info_buffer[i] != 0xa5a5) for (;;) {}
     memset(pReadCache,0xff,0x20000);
     bzWriteProgress(1024,2048);
+    memcpy(pReadCache,(void*)FlashBase_S98,0x20000);
     result[5] = bzCompareBlock(0x800000,pReadCache);
     pReadCache[0x1fffe]=0;
     result[6] = bzCompareBlock(0x800000,pReadCache);
     result[7] = patchTest();
     if(bzOwnsFram(game_total_NOR) || bzOwnsFram(1))for(;;){}
     result[8] = bzOwnsFram(0);
+    if(!valid) {
+        result[9]=RepairCatalog();
+        result[10]=writes;
+    } else result[9]=result[10]=0;
+    result[11]=commitTest();
     result[0] = 0x54455354;
     for (;;) {}
 }

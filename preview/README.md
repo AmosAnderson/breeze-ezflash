@@ -1,8 +1,8 @@
-# Breeze 0.9 / T9 local tests
+# Breeze 0.10 / T10 local tests
 
-Open build/Breeze-T9.gba in mGBA after building the preview. It uses a
+Open build/Breeze-T10.gba in mGBA after building the preview. It uses a
 sample library and simulated cartridge actions. Local updates go to
-build/Breeze-0.9-T9. See [external emulator setup](../EMULATORS.md).
+build/Breeze-0.10-T10. See [external emulator setup](../EMULATORS.md).
 
 ## Build and run the standard tests
 
@@ -32,7 +32,7 @@ the shared UI with in-memory settings, a sample game list and simulated
 game actions. Select shows a sample image based on the Breeze splash.
 
 The accent test compares all pixels across ten screens in each theme.
-It also captures build/Accents-T9.png from mGBA. The columns show Lagoon,
+It also captures build/Accents-T10.png from mGBA. The columns show Lagoon,
 Mint and Sunrise from left to right. The header strips and paired
 highlight colors come from theme.py. The splash appears before settings
 load from the SD card and keeps the original Lagoon colors.
@@ -50,12 +50,12 @@ with the license in ../Terminus-OFL.txt. File paths still use FatFs CP936.
 
 ## External emulator loader
 
-The [T9 guide](../EMULATORS.md) covers the filenames, GBA header contract,
+The [T10 guide](../EMULATORS.md) covers the filenames, GBA header contract,
 byte layouts, game limits, save paths and legacy PocketNES RTC behavior.
 The default build includes NES, GB, GBC, Game Gear, Master System and Lynx.
 `--lynx` selects the same build. For smaller configurations, `--s8` omits
 Lynx and `--b1` includes only NES, GB and GBC. All use structural checks.
-Reduced packages go to `build/Breeze-T9-S8/` and `build/Breeze-T9-B1/`.
+Reduced packages go to `build/Breeze-T10-S8/` and `build/Breeze-T10-B1/`.
 Older T8 files already on disk keep the original validation behavior.
 
 ### Installation path
@@ -81,6 +81,23 @@ installer. The game opens relative to the current SD folder.
    Already programmed blocks may have changed.
 5. [bzSaveName](../source/breeze_save.c) computes save names separately.
    The installed game keeps the emulator that was used at install time.
+
+### Catalog recovery
+
+T10 uses the same two 128 KiB sectors. The directory at 0x7A0000 and
+960-byte map at 0x7E0000 keep their FW5 offsets. The map now precedes a
+second directory. Each directory ends with its CRC32 and a format marker
+written last. The verified mirror is committed first, followed by any
+first-page mode change and the primary directory. Recovery prefers the
+committed mirror. Deletion and format commit removal before erasing data.
+Legacy directories are read without conversion until a catalog write.
+
+The NOR suite tests interrupted writes, CRC failures, stale Mode B settings,
+map reconstruction, invalid headers and rejection of inconsistent records.
+The save suite uses a sparse FAT16 volume and distinct simulated SRAM banks.
+Physical FW5 validation still needs an install, delete, gap reuse, Mode B
+round trip and reset/cheat shortcut tests. Use a spare cartridge for
+controlled interruption testing.
 
 ### Tests
 

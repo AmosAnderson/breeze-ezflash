@@ -109,7 +109,8 @@ def install(rom, binary=core, kind=3, status=0, fault=0, boot=fixture):
     mgba.dll.retro_unload_game()
     print("NOR",kind,len(rom),result)
     count = len(expected) if not status else fault*131072 if status==4 else 131072 if fault==4 else 0
-    assert result == (0x54455354,status,0,count,count,0 if status else 3,0 if status else 255)
+    erased,checked = {5:(0,0),6:(0,0),7:(131072,0),8:(len(expected),len(expected))}.get(fault,(count,count))
+    assert result == (0x54455354,status,0,erased,checked,0 if status else 3,0 if status else 255)
 
 
 def color_test(color, pixel):
@@ -172,6 +173,9 @@ if len(core)>131072:
         install(bytes(50),changed)
 install(bytes(512),core.ljust(180000,b"x"),3,1,4)
 install(bytes(50),status=2,fault=3)
+# Wrong chip, erase, program and catalog failures cannot publish a game.
+for fault in (5,6,7,8):
+    install(bytes(50),status=4,fault=fault)
 for block in (1,2):
     install(bytes(65536),status=4,fault=block)
 if len(sys.argv)>2:

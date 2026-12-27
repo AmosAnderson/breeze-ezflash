@@ -1,7 +1,7 @@
-# External emulators on Breeze 0.9 / T9
+# External emulators on Breeze 0.10 / T10
 
-**T9 accepts compatible builds from any source.** There is no per-build
-approval step. The default T9 kernel supports all six systems below. Earlier
+**T10 accepts compatible builds from any source.** There is no per-build
+approval step. The default T10 kernel supports all six systems below. Earlier
 T8 kernels, including Lynx B2, still check specific binaries. Check Help
 before trying a different build.
 
@@ -17,29 +17,56 @@ Keep games in normal folders outside the hidden `BREEZE` directory.
 
 | System | Game | Filename in /BREEZE/EMU/ | Required game code | Example save in /SAVER |
 | --- | --- | --- | --- | --- |
-| NES | `Example.nes` | `pocketnes.gba` | `PNES` | `Example.esv` |
-| Game Boy | `Example.gb` | `jagoombacolor.gba` | `GMBC` | `Example.esv` |
-| Game Boy Color | `Example.gbc` | `jagoombacolor.gba` | `GMBC` | `Example.esv` |
+| NES | `Example.nes` | `pocketnes.gba` | `PNES` | `Example.nes.esv` |
+| Game Boy | `Example.gb` | `jagoombacolor.gba` | `GMBC` | `Example.gb.esv` |
+| Game Boy Color | `Example.gbc` | `jagoombacolor.gba` | `GMBC` | `Example.gbc.esv` |
 | Game Gear | `Example.gg` | `s8gba.gba` | `S8GE` | `Example.gg.esv` |
 | Master System | `Example.sms` | `s8gba.gba` | `S8GE` | `Example.sms.esv` |
 | Atari Lynx | `Example.lnx` | `lodjurgba.gba` | `LODE` | `Example.lnx.esv` |
 
 Lynx also requires your own `/BREEZE/EMU/lynxboot.img`. Keep the spelling
 `jagoombacolor.gba` even if your source directory uses another name.
-Use extracted files. Keep filenames including extensions within 99 bytes
-for NES, GB and GBC and 96 bytes for Sega and Lynx. Short ASCII names are
-the most portable choice. Use unique base names across folders and systems.
+Use extracted files. Limit emulator game filenames to 96 bytes including
+the extension. Use unique filenames across folders.
+
+## Save migration and recovery
+
+Finish pending backups in the old kernel and copy all of `/SAVER` to
+a computer first. On first launch with an older shared `Example.esv`,
+confirm the copy only for a game that owns that save. Press B to decline,
+then A to start fresh or B again to cancel. T10 preserves the original
+and its old backup slots. New history uses the full ROM name with
+`.esv` appended. To bring over an older backup, copy the corresponding
+file in `/SAVER/Breeze/1`, `2` or `3` to its new name before using
+Restore save. Keep any existing destination safe. An older kernel still
+looks for the shared name and will not see newer progress automatically.
+Shorten and reinstall any older GB, GBC or NES title over 96 bytes.
+If renaming the game, copy its matching save under the new name as well.
+
+Emulators expect 65536-byte saves. GBA sizes follow the selected protocol.
+Unknown homebrew defaults to 64 KiB. No-save mode leaves files alone.
+For a mismatch, cancel and check the selected mode. Reinstall with the
+correct mode or restore a matching backup. Breeze never silently resizes
+a save. Explicitly restoring a blank slot requires confirmation.
+
+On a catalog error use **Start > NOR storage > Repair NOR catalog**.
+Breeze checks directory ranges, conflicting allocations and game headers
+before repairing. A failed repair can mean both copies are damaged.
+**Erase all NOR games** is destructive and requires separate confirmation.
+Keep your SD originals. Do not switch to Mode B until repair completes.
+After changing reset or cheat options, reinstall affected games with
+add-ons. Use a clean install if there is no safe space for the handler.
 
 ## Installing and updating
 
-1. Use an EZ-FLASH Air already on **FW5**. T9 does not update the FPGA.
+1. Use an EZ-FLASH Air already on **FW5**. T10 does not update the FPGA.
    Finish any pending save backup on your current kernel. Back up the
    card, especially `SAVER`, and keep a working kernel on your computer.
 2. For a kernel upgrade, copy `ezairkernel.bin` to the microSD root.
-   The default local package is `build/Breeze-0.9-T9/`. With power off,
+   The default local package is `build/Breeze-0.10-T10/`. With power off,
    insert the card in Mode A. Hold **R** during power-on, confirm with
    **A**, keep power stable and follow the completion prompt. Check Help
-   for **Breeze 0.9 / T9** and **FW5**. Skip this step for later emulator swaps.
+   for **Breeze 0.10 / T10** and **FW5**. Skip this step for later emulator swaps.
 3. Put a trusted, standalone GBA cartridge build at the path above.
    Do not use ZIPs, multiboot builds, or compilations with games or BIOS
    data already appended. Keep **Verify writes** enabled in Breeze settings.
@@ -52,7 +79,7 @@ the most portable choice. Use unique base names across folders and systems.
 Power off and replace just the emulator file on SD. To compare two builds,
 install a copy of the game under a new base name. For example, `Test A.gb`
 and `Test B.gb` have separate saves. Changing a folder alone does not
-isolate a save. NES, GB and GBC can share the same save name.
+isolate a save. NES, GB and GBC now use separate save names.
 
 To reuse a name, finish pending backups, copy `SAVER` to your computer,
 remove only that NOR game and reinstall it from SD. Avoid **Format NOR**.
@@ -95,7 +122,7 @@ loader, clock, mapper and save routines work. A damaged or incompatible
 build can still boot to a black screen, crash or corrupt saves. NOR
 verification compares written data with the requested bytes.
 
-### What T9 checks
+### What T10 checks
 
 All numeric offsets below are hexadecimal unless a byte count is given.
 
@@ -197,7 +224,7 @@ The save can hold emulator settings. Lynx EEPROM saves are unsupported.
 | **Check emulator version** | Check Help. T8 and earlier profiles use the older per-build rules. |
 | **Missing Lynx BIOS** or **Check Lynx BIOS** | Check the path, length and CRC32 of the uncompressed boot ROM. |
 | **Unsupported Lynx ROM** or **Check Sega ROM** | Check the raw game against the format limits above. |
-| **Shorten game filename** | Use at most 96 bytes including extension for Sega and Lynx. |
+| **Shorten game filename** | Use at most 96 bytes including extension for any emulated game. |
 | **Image too large** | The game, executable and any records or BIOS must fit together in 32 MiB. |
 | **Already installed** | Play the existing entry or use a unique game name for testing. |
 | NOR storage screen | Check **Largest gap** and the 64-entry limit. Free SD space is separate. |
@@ -206,7 +233,7 @@ The save can hold emulator settings. Lynx EEPROM saves are unsupported.
 
 ## Reference files
 
-These SHA-256 values identify specific examples. Other builds can pass T9.
+These SHA-256 values identify specific examples. Other builds can pass T10.
 
 | Example | SHA-256 |
 | --- | --- |

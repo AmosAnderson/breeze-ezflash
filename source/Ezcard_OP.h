@@ -18,12 +18,13 @@ void IWRAM_CODE Send_FATbuffer(u32*buffer,u32 mode);
 void IWRAM_CODE SetRompageWithHardReset(u16 page,u32 bootmode);
 void ReadSram(u32 address, u8* data , u32 size );
 void WriteSram(u32 address, u8* data , u32 size );
-void IWRAM_CODE Save_sav_info(u16 * SAV_info_buffer,u32 buffersize);
-void IWRAM_CODE Save_NORgame_info(u16 * NOR_info_buffer,u32 buffersize);
-void IWRAM_CODE Save_SET_info(u16 * SET_info_buffer,u32 buffersize);
+int IWRAM_CODE Save_sav_info(u16 * SAV_info_buffer,u32 buffersize);
+int IWRAM_CODE FlashReady(vu16 *word,u16 expected);
+int IWRAM_CODE Save_info_2_NOR(u32 offset,u16 *data,u32 size);
+int IWRAM_CODE Save_SET_info(u16 * SET_info_buffer,u32 buffersize);
 void IWRAM_CODE Read_NORgame_info();
 void IWRAM_CODE Read_NOR_FAT_info(void);
-void IWRAM_CODE Save_NOR_FAT_info(void);
+
 u16 IWRAM_CODE Read_SET_info(u32 offset);
 u32 Loadfile2PSRAM(TCHAR *filename);
 u16 IWRAM_CODE Read_FPGA_ver(void);

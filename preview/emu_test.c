@@ -32,14 +32,19 @@ u32 __wrap_Find_NOR_space(u32 n) {
     memset(NOR_FAT_buffer,255,n/BLOCK);
     return BASE;
 }
-void __wrap_Block_Erase(u32 a) {
+u16 __wrap_Read_S98NOR_ID(void) { return CONFIG[2]==5 ? 0 : NOR_ID; }
+int __wrap_Block_Erase(u32 a) {
     if(a!=BASE+written || erased!=written) error=__LINE__;
+    if(CONFIG[2]==6)return 0;
     erased+=BLOCK;
+    return 1;
 }
-void __wrap_WriteFlash_with64word(u32 a,u8 *p,u32 n) {
+int __wrap_WriteFlash_with64word(u32 a,u8 *p,u32 n) {
     if(a!=BASE+written || n!=BLOCK || erased!=written+BLOCK ||
        memcmp(p,EXPECTED+written,BLOCK)) error=__LINE__;
+    if(CONFIG[2]==7)return 0;
     written+=BLOCK;
+    return 1;
 }
 int __wrap_bzVerify(void) {return 1;}
 int __wrap_bzCompareBlock(u32 a,const u8 *p) {
@@ -47,13 +52,14 @@ int __wrap_bzCompareBlock(u32 a,const u8 *p) {
     checked+=BLOCK;
     return checked/BLOCK!=CONFIG[2];
 }
-void __wrap_Save_NORgame_info(u16 *p,u32 n) {
-    FM_NOR_FS *entry=(FM_NOR_FS *)p;
+int __wrap_CommitCatalog(void) {
+    FM_NOR_FS *entry=pNorFS;
     if(entry->rompage!=64 || entry->filesize!=CONFIG[1] ||
        entry->savemode!=0xee || entry->reserved1!=CONFIG[0]) error=__LINE__;
-    saved|=1;
+    if(CONFIG[2]==8)return 0;
+    saved=3;
+    return 1;
 }
-void __wrap_Save_NOR_FAT_info(void) {saved|=2;}
 int __wrap_main(void) {
     volatile u32 *r=(volatile u32 *)0x06015000;
     if(f_mount(&EZcardFs,"",1)!=FR_OK || f_chdir("/GAMES")!=FR_OK)for(;;){}
