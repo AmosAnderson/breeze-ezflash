@@ -52,16 +52,19 @@ def test(name, entries, expected, badmap=False, erased=False):
     buf=(c_char*len(rom)).from_buffer(rom)
     assert dll.retro_load_game(byref(Info(b'test.gba',addressof(buf),len(rom),None)))
     for _ in range(100):dll.retro_run()
-    assert dll.retro_get_memory_size(3)>=0x14014
-    actual=struct.unpack('<7I',string_at(dll.retro_get_memory_data(3)+0x14000,28))
+    assert dll.retro_get_memory_size(3)>=0x15020
+    actual=struct.unpack('<8I',string_at(dll.retro_get_memory_data(3)+0x15000,32))
     print(name,actual)
     assert actual[0]==0x54455354 and actual[1:4]==expected
-    assert actual[5:]==(1,0)
+    assert actual[5:7]==(1,0)
+
+    assert actual[7] == bool(expected[0] and any(e[1] == 64 for e in entries))
     if entries and expected[0]:assert actual[4]==min(e[1] for e in entries)
     dll.retro_unload_game()
 
 test('empty',[],(1,0,0x800000))
 test('populated',[(0,64,64),(1,128,128)],(1,2,256<<17))
+test('first game deleted',[(1,128,8)],(1,1,64<<17))
 test('fragmented',[(1,98,2),(8,64,16)],(1,2,80<<17))
 test('all slots',[(i,64+2*i,2) for i in range(64)],(1,64,0))
 test('all pages',[(0,64,512),(1,576,448)],(1,2,0))

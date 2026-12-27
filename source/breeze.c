@@ -246,7 +246,7 @@ static void icon(int x,int y,int index,u16 c) {
         if(pixels[index][r]&(512>>j)) v[(r+y)*240+j+x]=c;
 }
 static void drawRow(int page,int row,int index,int active,int art,int scroll) {
-    int y=23+15*row,folder=page==SD_list && (unsigned)index<folder_total;
+    int y=(art?21:23)+15*row,folder=page==SD_list && (unsigned)index<folder_total;
     const char *s=item(page,index);
     int type=folder?0:Check_file_type((char*)s);
     char key[MAXPATH],name[104],size[16];
@@ -309,7 +309,7 @@ static void draw(int page,int pos,int top,int count) {
     for(int i=0;i<ROWS && i+top<count;i++)drawRow(page,i,i+top,i+top==pos,art,0);
     footer(page,pos,count);
     if(art) {
-        int found=!bzDemo && Load_Thumbnail((char*)item(page,pos));
+        int found=Load_Thumbnail((char*)item(page,pos));
         DrawPic(found?(void*)(pReadCache+0x10036):gImage_NOTFOUND,116,65,120,80,0,0,1);
     }
 }
@@ -441,13 +441,13 @@ static void quick(int *page,unsigned idx,int count) {
     if(row==6)bzHelp();
 }
 static void demoMenu(int page,int pos) {
-    int row=0;
+    int row=0,fram=page==NOR_list && bzOwnsFram(pos);
     for(;;) {
         DrawPic(gImage_MENU,56,25,128,110,0,0,1);Show_MENU_btn();
-        Show_MENU(row,page,0,0,0,!pos);
+        Show_MENU(row,page,0,0,0,fram);
         unsigned k=press();
         if(k&KEY_B)return;
-        if(k&KEY_DOWN)row=(row+1)%(page==NOR_list && !pos?5:3);
+        if(k&KEY_DOWN)row=(row+1)%(fram?5:3);
         if((k&KEY_UP)&&row)row--;
         if(k&KEY_A){
             if(!row && page==NOR_list)bzRecent(pNorFS[pos].filename);

@@ -1,6 +1,6 @@
 #pragma once
 #include <gba_base.h>
-#define BZ_VERSION "Breeze 0.6  /  T6"
+#define BZ_VERSION "Breeze 0.6.1 / T6.1"
 #define BZ_BG RGB(2,3,6)
 #define BZ_PANEL RGB(4,6,10)
 #define BZ_MUTED RGB(18,22,26)
@@ -19,6 +19,7 @@ int bzConfirm(const char *line,const char *detail);
 void bzRecent(char *file);
 void bzWriteProgress(u32 done, u32 total);
 int bzVerify(void);
+int bzOwnsFram(u32 index);
 int bzDuplicate(const char *filename);
 void bzSpace(void);
 void bzSaveRestore(const char *game);

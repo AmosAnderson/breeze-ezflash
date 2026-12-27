@@ -1,13 +1,15 @@
-# Breeze 0.6 / T6
+# Breeze 0.6.1 / T6.1
 
-Open Breeze-T6.gba in mGBA. This is a sample library with simulated
+Open Breeze-T6.1.gba in mGBA. This is a sample library with simulated
 cartridge actions. Preferences reset when the preview restarts. The actual
-kernel update and its usage guide are in release/Breeze-0.6-T6.
+kernel update and its usage guide are in release/Breeze-0.6.1-T6.1.
 
 From the repository root with Python 3.12 and Pillow installed, run
 
     python preview/build.py preview
     python preview/test_ui.py
+    python preview/build.py art-test
+    python preview/test_art.py
     python preview/build.py save-test
     python preview/test_save.py
     python preview/build.py nor-test
@@ -23,7 +25,13 @@ Packaging refuses to overwrite a different binary with the same version.
 The emulator tests use a synthetic disk and cartridge directory. No
 production games, saves or attached storage are used. The preview uses
 the shared UI with in-memory settings, a sample game list and simulated
-game actions. Artwork comes from theme.py, with the stock manual QR code.
+game actions. Select shows a sample image based on the Breeze splash.
+The separate art-test uses the production loader, browser and FatFs on a
+read-only test card. It compares every displayed pixel, including after
+idle redraws and changing the selection. Pass an optional local artwork
+audit directory to test_art.py to verify its manifest and render samples
+in memory. No user artwork is embedded in the kernel or preview.
+UI graphics come from theme.py with the stock manual QR code.
 The font data is a subset of ter-u12n.bdf from
 https://github.com/adafruit/circuitpython/blob/main/tools/fonts/ter-u12n.bdf
 with the license in ../Terminus-OFL.txt. File paths still use FatFs CP936.

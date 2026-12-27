@@ -11,6 +11,7 @@ extern u16 SET_info_buffer[512];
 extern void Show_ICON_filename_NOR(u32 offset, u32 selected);
 extern void Show_free_space(void);
 
+
 int __wrap_main(void)
 {
     SetMode(MODE_3 | BG2_ENABLE);
@@ -24,7 +25,7 @@ int __wrap_main(void)
     } else {
         DrawHZText12((char*)nor_error,0,12,64,gl_color_text,1);
     }
-    volatile u32 *result = (volatile u32 *)0x06014000;
+    volatile u32 *result = (volatile u32 *)0x06015000;
     result[1] = valid;
     result[2] = game_total_NOR;
     result[3] = Find_NOR_space(0x40000);
@@ -36,6 +37,8 @@ int __wrap_main(void)
     result[5] = bzCompareBlock(0x800000,pReadCache);
     pReadCache[0x1fffe]=0;
     result[6] = bzCompareBlock(0x800000,pReadCache);
+    if(bzOwnsFram(game_total_NOR) || bzOwnsFram(1))for(;;){}
+    result[7] = bzOwnsFram(0);
     result[0] = 0x54455354;
     for (;;) {}
 }

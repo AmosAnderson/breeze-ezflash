@@ -605,21 +605,59 @@ static void sort_entries(void *table,unsigned total,unsigned size) {
 void Sort_folder(u32 n){sort_entries(pFolder,n,sizeof *pFolder);}
 void Sort_file(u32 n){sort_entries(pFilename_buffer,n,sizeof *pFilename_buffer);}
 
-u32 Load_Thumbnail(TCHAR *name) {
-    char path[40]; UINT n;
+// Read just the ROM header. Browsing must not alter the installer's game ID.
+static int readGameHeader(const TCHAR *name, u8 *code, u32 *size) {
     if(f_open(&gfile,name,FA_READ)!=FR_OK)return 0;
-    int ok=f_lseek(&gfile,0xac)==FR_OK && f_read(&gfile,GAMECODE,4,&n)==FR_OK && n==4;
-    f_close(&gfile);
-    if(!ok)return 0;
-    for(int i=0;i<4;i++)if(!((GAMECODE[i]>='A' && GAMECODE[i]<='Z') || (GAMECODE[i]>='0' && GAMECODE[i]<='9')))return 0;
-    sprintf(path,"/IMGS/%c/%c/%.4s.bmp",GAMECODE[0],GAMECODE[1],GAMECODE);
-    if(f_open(&gfile,path,FA_READ)!=FR_OK)return 0;
-    u8 *p=pReadCache+0x10000;
-    ok=f_read(&gfile,p,0x4b36,&n)==FR_OK && n==0x4b36 && p[0]=='B' && p[1]=='M' &&
-        p[10]==54 && p[18]==120 && p[22]==80 && p[28]==16;
-    f_close(&gfile);
-    return ok;
+    UINT n;
+    int ok=f_size(&gfile)<=0xffffffffUL && f_lseek(&gfile,0xac)==FR_OK &&
+           f_read(&gfile,code,4,&n)==FR_OK && n==4;
+    if(size)*size=f_size(&gfile);
+    return f_close(&gfile)==FR_OK && ok;
 }
+
+// BMP fields start at unaligned offsets on ARM7.
+static u32 bmp32(const u8 *p) {
+    return p[0] | (u32)p[1]<<8 | (u32)p[2]<<16 | (u32)p[3]<<24;
+}
+
+u32 Load_Thumbnail(TCHAR *name) {
+    u8 id[5]={0};
+    if(!readGameHeader(name,id,NULL))return 0;
+    for(int i=0;i<4;i++) {
+        if(!((id[i]>='A' && id[i]<='Z') || (id[i]>='a' && id[i]<='z') ||
+             (id[i]>='0' && id[i]<='9') || id[i]=='.'))return 0;
+    }
+    // A dot is the current directory in the stock layout (e.g. IMGS/1/1.42.bmp).
+    char path[32]="/IMGS/";
+    int pos=6;
+    for(int i=0;i<2;i++)if(id[i]!='.') {
+        path[pos++]=id[i];
+        path[pos++]='/';
+    }
+    sprintf(path+pos,"%s.bmp",(char*)id);
+    if(f_open(&gfile,path,FA_READ)!=FR_OK)return 0;
+    enum { HEADER=54, ROW=120*2, HEIGHT=80, BYTES=HEADER+ROW*HEIGHT };
+    u8 *p=pReadCache+0x10000;
+    UINT n;
+    int ok=f_read(&gfile,p,BYTES,&n)==FR_OK && n==BYTES;
+    if(f_close(&gfile)!=FR_OK || !ok)return 0;
+    // The Air pack stores top-down (-80) scanlines with red in the low bits.
+    // Ignore trailing padding, but require a complete, uncompressed 16-bit image.
+    s32 height=(s32)bmp32(p+22);
+    if(p[0]!='B' || p[1]!='M' || bmp32(p+10)!=HEADER || bmp32(p+14)!=40 ||
+       bmp32(p+18)!=120 || (height!=-HEIGHT && height!=HEIGHT) ||
+       bmp32(p+26)!=(1 | (16<<16)) || bmp32(p+30)!=0)return 0;
+    if(height>0) {
+        for(int y=0;y<HEIGHT/2;y++) {
+            u8 *top=p+HEADER+ROW*y, *bottom=p+HEADER+ROW*(HEIGHT-1-y);
+            for(int i=0;i<ROW;i++) {
+                u8 tmp=top[i];top[i]=bottom[i];bottom[i]=tmp;
+            }
+        }
+    }
+    return 1;
+}
+
 void SD_list_L_START(u32 off,u32 pos,u32 dirs) {
     char *s=pFilename_buffer[off+pos-dirs].filename;
     if(bzConfirm("Delete SD file?",s) && f_unlink(s)!=FR_OK)
@@ -826,12 +864,17 @@ void Boot_NOR_game(u32 show_offset,	u32 file_select,u32 key_L)
 }
 //---------------------------------------------------------------
 
-u8 FRAM_save_op(u8 op) {
+// Mode B boots from the first physical page, even when the catalog has gaps.
+int bzOwnsFram(u32 index) {
+    return index<game_total_NOR && pNorFS[index].rompage==(First_game_address>>17);
+}
+static u8 FRAM_save_op(u32 index,u8 op) {
+    if(!bzOwnsFram(index))return 3;
     char name[104];
-    if(!bzSaveName(name,pNorFS[0].filename))return 3;
+    if(!bzSaveName(name,pNorFS[index].filename))return 3;
     if(!bzConfirm(op==OP_LOAD?"Load save into FRAM?":"Back up FRAM to SD?",name))return 0;
     Bank_Switching(0);
-    int ok=op==OP_LOAD?bzLoad(name):bzBackup(name,Get_savefilesize(pNorFS[0].savemode));
+    int ok=op==OP_LOAD?bzLoad(name):bzBackup(name,Get_savefilesize(pNorFS[index].savemode));
     bzNotice(ok?(op==OP_LOAD?"Save loaded":"Save backed up"):"Save operation failed",name);
     return 0;
 }
@@ -853,19 +896,15 @@ u8 NOR_list_MENU(u32 show_offset,	u32 file_select)
 
 			
 	//pfilename = pNorFS[show_offset+file_select].filename;
-	if(show_offset+file_select==0){
-		MENU_max = 4;	//first game	
-	}
-	else{
-		MENU_max = 2;		
-	}
+	int fram=bzOwnsFram(show_offset+file_select);
+	MENU_max=fram?4:2;
 	DrawPic((u16*)gImage_MENU, 56, 25, 128, 110, 0, 0, 1);//show menu pic		
 	Show_MENU_btn();			
 	while(1)//3
 	{
 		if(re_menu)
 		{				
-			Show_MENU(MENU_line,NOR_list, 0,0,0,(show_offset+file_select==0));								
+			Show_MENU(MENU_line,NOR_list, 0,0,0,fram);
 		}
 		VBlankIntrWait();
 		
@@ -966,14 +1005,14 @@ u8 NOR_list_MENU(u32 show_offset,	u32 file_select)
 			}
 			else if(MENU_line==3){ //load save data to FARM
 				
-				error_num = FRAM_save_op(OP_LOAD);
+				error_num = FRAM_save_op(show_offset+file_select,OP_LOAD);
 				if(error_num != 0){
 					Show_error_num(error_num);
 				}				
 				return 0;
 			}
 			else{//save FRAM data
-				error_num = FRAM_save_op(OP_SAVE);
+				error_num = FRAM_save_op(show_offset+file_select,OP_SAVE);
 				if(error_num != 0){
 					Show_error_num(error_num);
 				}				
@@ -1025,6 +1064,7 @@ u8 SD_list_MENU(u32 show_offset,	u32 file_select,u32 play_re )
 	TCHAR *pfilename;
 	BYTE SAVEMODE;
 	
+	gl_cheat_count = 0; // Never carry codes to a different installation.
 	//press A, show boot MENU;	
 	pfilename=pFilename_buffer[show_offset+file_select-folder_total].filename;
 	is_EMU=Check_file_type(pfilename);
@@ -1143,28 +1183,13 @@ re_show_menu:
 	DrawHZText12(gl_Loading,0,(240-strlen(gl_Loading)*6)/2,74, gl_color_text,1);
 
 	u32 gamefilesize=0;
-	//u32 savefilesize=0;		
-	u32 ret;
-	//u32 have_pat=0;
-	
-	init_FAT_table();		
-			
-	//Load to NOR 
-
-	f_chdir(currentpath);//return to game folder	
-	res = f_open(&gfile, pfilename, FA_READ);
-	if(res == FR_OK)			{
-		f_lseek(&gfile, 0xAC);
-		f_read(&gfile, GAMECODE, 4, (UINT *)&ret);			
-		gamefilesize = f_size(&gfile);
-		f_close(&gfile);
+	UINT ret;
+	init_FAT_table();
+	if(f_chdir(currentpath)!=FR_OK ||
+	   (!is_EMU && !readGameHeader(pfilename,GAMECODE,&gamefilesize))) {
+		Show_NOR_error(1);
+		return 0;
 	}
-	else{
-		memset(GAMECODE,'F',4);
-	}	
-	//DEBUG_printf(" 01");									
-	//check
-	
 	SAVEMODE = Get_saveMODE(Save_num,gamefilesize);			
 				
 	if(is_EMU) // emu game
@@ -1231,7 +1256,7 @@ re_show_menu:
 					res = f_open(&gfile,pfilename, FA_READ);	
 					if(res==FR_OK){
 						f_lseek(&gfile, (gamefilesize-1)&0xFFFE0000);
-						f_read(&gfile, pReadCache, 0x20000, (UINT*)&ret);
+						f_read(&gfile, pReadCache, 0x20000, &ret);
 						f_close(&gfile);
 						SetTrimSize(pReadCache,gamefilesize,0x20000,0x1,SAVEMODE);
 					}

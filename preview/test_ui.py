@@ -1,53 +1,16 @@
-from ctypes import *
 from pathlib import Path
 from PIL import Image
-dll=CDLL(str(Path('../Air-tools/mgba_libretro.dll').resolve()))
-class Info(Structure):
- _fields_=[('path',c_char_p),('data',c_void_p),('size',c_size_t),('meta',c_char_p)]
-fmt=0
-held=-1
-@CFUNCTYPE(c_bool,c_uint,c_void_p)
-def environment(cmd,ptr):
- global fmt
- if cmd==10:
-  fmt=c_int.from_address(ptr).value
-  return True
- return False
-@CFUNCTYPE(None,c_void_p,c_uint,c_uint,c_size_t)
-def video(p,w,h,pitch):
- global frame
- if p: frame=(string_at(p,h*pitch),w,h,pitch)
-@CFUNCTYPE(None)
-def poll():pass
-@CFUNCTYPE(c_int16,c_uint,c_uint,c_uint,c_uint)
-def state(port,device,index,id):
- return int(id==held and port==0)
-@CFUNCTYPE(c_size_t,c_void_p,c_size_t)
-def audio(p,n):return n
-@CFUNCTYPE(None,c_int16,c_int16)
-def sample(a,b):pass
-dll.retro_set_environment(environment)
-dll.retro_set_video_refresh(video)
-dll.retro_set_input_poll(poll)
-dll.retro_set_input_state(state)
-dll.retro_set_audio_sample_batch(audio)
-dll.retro_set_audio_sample(sample)
-dll.retro_init()
-rom=Path('preview/Breeze-T6.gba').read_bytes()
-buf=create_string_buffer(rom)
-assert dll.retro_load_game(byref(Info(b'Breeze-T6.gba',addressof(buf),len(rom),None)))
+import mgba
+from mgba import press, dll
+
+mgba.load(bytearray(Path('preview/Breeze-T6.1.gba').read_bytes()))
 def snap(name):
- data,w,h,pitch=frame
+ data,w,h,pitch=mgba.frame
+ fmt=mgba.fmt
  print(name,w,h,fmt)
  im=Image.frombytes('RGB',(w,h),data,'raw',['BGR;15','BGRX','BGR;16'][fmt],pitch)
  assert (w,h)==(240,160) and len(im.getcolors(100000))>=4
  im.resize((w*3,h*3),0).save('preview/'+name+'.png')
-def press(key):
- global held
- held=key
- for i in range(8):dll.retro_run()
- held=-1
- for i in range(14):dll.retro_run()
 for i in range(24):dll.retro_run()
 snap('Splash')
 for i in range(50):dll.retro_run()
@@ -91,6 +54,11 @@ snap('Restore')
 press(0)
 press(2)
 snap('Artwork')
+from theme import packed, splash
+pixels=mgba.screen()
+sample=packed(splash())
+for y in range(80):
+ assert pixels[(65+y)*480+232:(65+y)*480+472]==b''.join(sample[y*960+x*4:y*960+x*4+2] for x in range(120))
 press(2)
 press(3)
 press(8)

@@ -20,6 +20,15 @@ void __wrap_rtc_disenable(void) {}
 static u8 clockData[7] = {0x26,0x12,0x26,6,0x12,0x45,0x00};
 int __wrap_rtc_get(u8 *data) { memcpy(data,clockData,7); return 0; }
 void __wrap_rtc_set(u8 *data) { memcpy(clockData,data,7); }
+// This preview has no filesystem. Use a half-size Breeze splash as sample art.
+// art_test.c separately runs the unwrapped loader on a FAT16 image.
+u32 __wrap_Load_Thumbnail(char *name) {
+    const u16 *src=gImage_splash;
+    u16 *dst=(u16*)(pReadCache+0x10036);
+    for(int y=0;y<80;y++)
+        for(int x=0;x<120;x++)*dst++=src[y*480+x*2];
+    return 1;
+}
 int __wrap_main(void) {
     irqInit();
     irqEnable(IRQ_VBLANK);
