@@ -22,6 +22,8 @@ void IWRAM_CODE Save_sav_info(u16 * SAV_info_buffer,u32 buffersize);
 void IWRAM_CODE Save_NORgame_info(u16 * NOR_info_buffer,u32 buffersize);
 void IWRAM_CODE Save_SET_info(u16 * SET_info_buffer,u32 buffersize);
 void IWRAM_CODE Read_NORgame_info();
+void IWRAM_CODE Read_NOR_FAT_info(void);
+void IWRAM_CODE Save_NOR_FAT_info(void);
 u16 IWRAM_CODE Read_SET_info(u32 offset);
 u32 Loadfile2PSRAM(TCHAR *filename);
 u16 IWRAM_CODE Read_FPGA_ver(void);
@@ -29,6 +31,5 @@ u32 crc32(unsigned char *buf, u32 size);
 void IWRAM_CODE Set_RTC_status(u16  status);
 void IWRAM_CODE Set_LED_control(u16  status);
 
-void IWRAM_CODE Check_FW_update(void);
 u16 IWRAM_CODE Read_sav_info(u32 offset);
 void IWRAM_CODE Bank_Switching(u8 bank);

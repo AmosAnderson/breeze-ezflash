@@ -38,7 +38,7 @@ FM_FILE_FS pFilename_temp;
 u32 FAT_table_buffer[FAT_table_size/4]EWRAM_BSS;
 u8 pReadCache [MAX_pReadCache_size]EWRAM_BSS;
 
-u8 NOR_FAT_buffer[NOR_FAT_SIZE]EWRAM_BSS;
+u8 NOR_FAT_buffer[NOR_FAT_SIZE] EWRAM_BSS __attribute__((aligned(2)));
 
 char p_recently_play[10][512]EWRAM_BSS;
 TCHAR currentpath[MAX_path_len];//
@@ -55,7 +55,6 @@ u32 folder_total;
 
 u32 gl_currentpage;
 u32 gl_norOffset;
-u16 gl_select_lang;
 u16 gl_engine_sel;
 
 
@@ -69,7 +68,6 @@ FATFS EZcardFs;
 FILINFO fileinfo;
 DIR dir;
 FIL gfile;
-u8 dwName;
 
 u16 gl_reset_on;
 //u16 gl_rts_on;
@@ -592,9 +590,8 @@ void Filename_loop(u32 shift,u32 show_offset,u32 file_select,u32 haveThumbnail)
 	int namelen;
 	static u32 orgtt = 123455;
 	u32 timeout = 20;
-	//u8 dwName=0;	
 	char msg[128];
-	char temp_filename[100];
+	char temp_filename[101] = {0};
 	
 	if(shift > timeout)
 	{
@@ -645,20 +642,13 @@ void Filename_loop(u32 shift,u32 show_offset,u32 file_select,u32 haveThumbnail)
 			{	
 				orgtt = tt ;
 				sprintf(msg,"%s   ",temp_filename + tt);
-				strncpy(msg+strlen(msg) ,temp_filename , 128 - strlen(msg) );
-				if(temp_filename[tt] > 0x80)
-				{						
-					if(dwName)
-					{
-						msg[0] = 0x20;
-						dwName = 0;
-					}
-					else
-						dwName = 1;
+				strncpy(msg+strlen(msg) ,temp_filename , 127 - strlen(msg) );
+				msg[127] = 0;
+				// Skip a trailing byte if scrolling starts inside a CP936 character.
+				for (unsigned pos = 0; pos < tt; pos++) {
+					if ((u8)temp_filename[pos] >= 0x81 && ++pos == tt)
+						msg[0] = ' ';
 				}
-				else
-					dwName = 0;
-					
 				Clear(17,20 + file_select*14,(char_num)*6,13,gl_color_selectBG_sd,1);	
 				DrawHZText12(msg, char_num-1, 1+16, y_offset + file_select*14, gl_color_text,1);
 			}	
@@ -1149,25 +1139,6 @@ u8 Get_saveMODE(u8 Save_num,u32 gamefilesize)
 	return saveMODE;
 }
 //---------------------------------------------------------------------------------
-void CheckLanguage(void)
-{
-	//read setting
-	gl_select_lang =  Read_SET_info(address_language);
-	if( (gl_select_lang != 0xE1E1) && (gl_select_lang != 0xE2E2))
-	{
-		gl_select_lang = 0xE1E1;
-	}
-	
-	if(gl_select_lang == 0xE1E1)//english
-	{
-		LoadEnglish();
-	}
-	else//ÖÐÎÄ
-	{
-		LoadChinese();
-	}
-}
-//---------------------------------------------------------------------------------
 void CheckSwitch(void)
 {
 	gl_reset_on = Read_SET_info(address_v_reset);
@@ -1244,7 +1215,7 @@ u32 IWRAM_CODE LoadEMU2NOR(TCHAR *filename, u32 NORaddress,u32 is_EMU)
 	vu16 page=0;
 	//SetPSRampage(page);
 	u32 readsize;
-	FM_NOR_FS tmpNorFS ;
+	FM_NOR_FS tmpNorFS = {0};
 	char temp[50];
 	
 	u32 fileneedsize;
@@ -1267,12 +1238,17 @@ u32 IWRAM_CODE LoadEMU2NOR(TCHAR *filename, u32 NORaddress,u32 is_EMU)
 	else 
 		return 1;
 		
-	fileneedsize = ((((fileneedsize+filesize+0x3FFFF)/0x40000)*0x40000));
+	if (!filesize || filesize > 0x4000000 || strlen(filename) >= sizeof tmpNorFS.filename) {
+        f_close(&gfile);
+        return 1;
+    }
+    if (is_EMU == 3) fileneedsize += 0x30;
+    fileneedsize = (fileneedsize + filesize + 0x3ffff) & ~0x3ffff;
 
 
-	Check_NOR_flash();		
+	if (!Check_NOR_flash()) { f_close(&gfile); return 3; }
 	u32 Write2Addr = Find_NOR_space(fileneedsize);
-	if(Write2Addr==0)return 2;
+	if (!Write2Addr) { f_close(&gfile); return 2; }
 			
 	switch(is_EMU)
 	{
@@ -1315,11 +1291,16 @@ u32 IWRAM_CODE LoadEMU2NOR(TCHAR *filename, u32 NORaddress,u32 is_EMU)
 		sprintf(tmpNorFS.filename,"%s",filename);
 		dmaCopy(&tmpNorFS,&pNorFS[game_total_NOR], sizeof(FM_NOR_FS));
 			
-		f_lseek(&gfile, 0x0000);		
 		readsize = 0x20000 - rom_start_address;
-		f_read(&gfile, pReadCache+rom_start_address, readsize, &ret);//pReadCache max 0x20000 Byte
+        if (readsize > filesize) readsize = filesize;
+        if (f_lseek(&gfile, 0) != FR_OK ||
+            f_read(&gfile, pReadCache + rom_start_address, readsize, &ret) != FR_OK || ret != readsize) {
+            f_close(&gfile);
+            return 1;
+        }
+        memset(pReadCache + rom_start_address + readsize, 0xff, 0x20000 - rom_start_address - readsize);
 
-		Block_Erase(Write2Addr);//²âÊÔ0
+        Block_Erase(Write2Addr);//²âÊÔ0
 		WriteFlash_with64word(Write2Addr,pReadCache,0x20000);
 
 		blocknum = 0x20000;
@@ -1329,14 +1310,21 @@ u32 IWRAM_CODE LoadEMU2NOR(TCHAR *filename, u32 NORaddress,u32 is_EMU)
 			Clear(78+54,160-15,110,15,gl_color_cheat_black,1);
 			DrawHZText12(msg,0,78+54,160-15,gl_color_text,1);
 
-			f_read(&gfile, pReadCache, 0x20000, &ret);//pReadCache max 0x20000 Byte
+			u32 want = filesize - readaddress;
+            if (want > 0x20000) want = 0x20000;
+            if (f_read(&gfile, pReadCache, want, &ret) != FR_OK || ret != want) {
+                f_close(&gfile);
+                return 1;
+            }
+            if (want < 0x20000) memset(pReadCache + want, 0xff, 0x20000 - want);
 						
 			Block_Erase(Write2Addr+blocknum);
 			WriteFlash_with64word(Write2Addr+blocknum,pReadCache,0x20000);
 			blocknum += 0x20000;
 		}
 		f_close(&gfile);
-		Save_NORgame_info((u16*)pNorFS,sizeof(FM_NOR_FS)*0x40);
+		Save_NORgame_info((u16*)pNorFS, sizeof pNorFS);
+		Save_NOR_FAT_info();
 		
 		return 0;
 	}
@@ -1738,11 +1726,9 @@ int main(void) {
 	SD_Disable();	
 	Set_RTC_status(1);
 
-	//check FW
-	Check_FW_update();	
 		
 	DrawPic((u16*)gImage_splash, 0, 0, 240, 160, 0, 0, 1);	
-	CheckLanguage();	
+	LoadEnglish();
 	CheckSwitch();
 
 	res = f_mount(&EZcardFs, "", 1);
@@ -1794,7 +1780,7 @@ refind_file:
 				{
 					memcpy(pFolder[folder_total].filename,fileinfo.fname,100);
 					pFolder[folder_total++].filename[99] = 0;
-					if ( folder_total > MAX_folder )//cut
+					if ( folder_total >= MAX_folder )//cut
 	      		break;
 				}
 				else if(	(fileinfo.fattrib == AM_ARC) || (fileinfo.fattrib == 0x21) )
@@ -1802,7 +1788,7 @@ refind_file:
 					memcpy(pFilename_buffer[game_total_SD].filename,fileinfo.fname,100);
 					pFilename_buffer[game_total_SD].filename[99] = 0;
 					pFilename_buffer[game_total_SD++].filesize = fileinfo.fsize;
-	    		if ( game_total_SD > MAX_files )//cut
+					if (game_total_SD >= MAX_files)
 	      		break;
 				}
 			}
@@ -1825,7 +1811,7 @@ refind_file:
 		//wait_btn();	
   }
   
-  if(folder_select){
+  if(page_num == SD_list && folder_select){
 		file_select = p_folder_select_file_select[folder_select];
 		show_offset = p_folder_select_show_offset[folder_select];
   }
@@ -1870,14 +1856,14 @@ re_showfile:
 				short_filename = 0;				
 			}
 			if(shift==0){
-				dwName =0;
 			}			
 			shift++;
 			
 			haveThumbnail = 0;
 			is_GBA = 0;
 			
-			if(updata && gl_show_Thumbnail)
+			if(updata && gl_show_Thumbnail && page_num == SD_list &&
+                show_offset + file_select >= folder_total && show_offset + file_select < game_folder_total)
 			{
 		  	//TCHAR picpath[30];
 	
@@ -1891,7 +1877,7 @@ re_showfile:
 				}
 
 				u32 strlengba = strlen(pfilename_pic) ;
-				if(!strcasecmp(&(pfilename_pic[strlengba-3]), "gba"))
+				if(strlengba >= 3 && !strcasecmp(&(pfilename_pic[strlengba-3]), "gba"))
 				{
 					is_GBA = 1;		
 					haveThumbnail = Load_Thumbnail(pfilename_pic);	
@@ -1944,7 +1930,13 @@ re_showfile:
 	      	DrawPic((u16*)gImage_NOR, 0, 0, 240, 160, 0, 0, 1);
 					Show_ICON_filename_NOR(show_offset,file_select);	
 					//		
-					Show_free_space();    		
+					if (nor_error) {
+                        DrawHZText12((char*)nor_error,0,12,64,gl_color_text,1);
+                        DrawHZText12("No changes made. R: SD",0,12,82,gl_color_text,1);
+                    } else {
+                        Show_free_space();
+                        if (!game_total_NOR) DrawHZText12("NOR empty",0,93,74,gl_color_text,1);
+                    }
 	    	}
 	    	//
 	  	}
@@ -2416,18 +2408,11 @@ u8 NOR_list_MENU(u32 show_offset,	u32 file_select)
 						
 				//wait_btn();
 
-				memset(&pNorFS[show_offset+file_select],0x00, sizeof(FM_NOR_FS));
-				for(u32 count=show_offset+file_select ;count < game_total_NOR;count++)
-				{
-					dmaCopy(&pNorFS[count+1],&pNorFS[count], sizeof(FM_NOR_FS));
-					
-					//DEBUG_printf("dmaCopy %x to %x " ,count+1,count);
-					
-				}
-				//wait_btn();
-				
-				
-				Save_NORgame_info((u16*)pNorFS,sizeof(FM_NOR_FS)*0x40);
+				u32 index = show_offset + file_select;
+                memmove(pNorFS + index, pNorFS + index + 1,
+                        (game_total_NOR - index - 1) * sizeof *pNorFS);
+                memset(pNorFS + game_total_NOR - 1, 0, sizeof *pNorFS);
+                Save_NORgame_info((u16*)pNorFS,sizeof(FM_NOR_FS)*0x40);
 				
 				Save_NOR_FAT_info();
 				
@@ -2435,7 +2420,7 @@ u8 NOR_list_MENU(u32 show_offset,	u32 file_select)
 			}
 			else if(MENU_line==2){ //
 				//format all
-				FormatNor();
+				if (!FormatNor()) return 0;
 				memset(pNorFS,00,sizeof(FM_NOR_FS)*MAX_NOR);
 				Save_NORgame_info((u16*)pNorFS,sizeof(FM_NOR_FS)*MAX_NOR);
 			
@@ -2470,6 +2455,14 @@ u8 NOR_list_MENU(u32 show_offset,	u32 file_select)
 	return 0;
 }
 //---------------------------------------------------------------
+static void Show_NOR_error(u32 result)
+{
+    Clear(0,140,240,20,gl_color_cheat_black,1);
+    DrawHZText12(result == 3 ? (char*)nor_error : "NOR or SD error",0,4,144,gl_color_text,1);
+    DrawHZText12("B: Back",0,190,144,gl_color_text,1);
+    wait_btn();
+}
+
 void Show_NOR_FULL(void)
 {
 	Clear(0,160-15,200,15,gl_color_cheat_black,1);
@@ -2663,6 +2656,7 @@ re_show_menu:
 	  FAT_table_buffer[0x1F4/4] = SET_PARAMETER_MODE;
 		Send_FATbuffer(FAT_table_buffer,1);	
 		res=LoadEMU2NOR(pfilename,gl_norOffset,is_EMU);
+                if (res == 3 || res == 1) { Show_NOR_error(res); return 0; }
 		if(res==2)
 		{
 			Show_NOR_FULL();
@@ -2691,6 +2685,7 @@ re_show_menu:
 	    case 0://WRITE TO NOR CLEAN    	   	
 	    	f_chdir(currentpath);//return to game folder
 				res = Loadfile2NOR(pfilename, gl_norOffset,0x0,SAVEMODE);
+                if (res == 3 || res == 1) { Show_NOR_error(res); return 0; }
 				if(res==0)//ok
 				{
 					if(gl_norOffset == First_game_address)//first game need set saveMODE
@@ -2724,6 +2719,7 @@ re_show_menu:
 					needpatch = 1;
 				}
 				res = Loadfile2NOR(pfilename, gl_norOffset,needpatch,SAVEMODE);
+                if (res == 3 || res == 1) { Show_NOR_error(res); return 0; }
 				if(res==0)
 				{
 					if(gl_norOffset == First_game_address)//first game need set saveMODE

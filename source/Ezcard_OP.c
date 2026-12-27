@@ -149,12 +149,15 @@ u32 IWRAM_CODE Write_SD_sectors(u32 address,u16 count, const u8* SDbuffer)
 u16 IWRAM_CODE Read_S98NOR_ID()
 {
 	u16 ID1;
+	u16 savedIME = REG_IME;
+	REG_IME = 0;
 	*((vu16 *)(FlashBase_S98)) = 0xF0 ;	
 	*((vu16 *)(FlashBase_S98+0x555*2)) = 0xAA;
 	*((vu16 *)(FlashBase_S98+0x2AA*2)) = 0x55;
 	*((vu16 *)(FlashBase_S98+0x555*2)) = 0x90;
 	ID1 = *((vu16 *)(FlashBase_S98+0xE*2));
 	*((vu16 *)(FlashBase_S98)) = 0xF0 ;	
+	REG_IME = savedIME;
 	return ID1;
 }	
 // --------------------------------------------------------------------
@@ -285,6 +288,8 @@ void IWRAM_CODE Bank_Switching(u8 bank)
 // --------------------------------------------------------------------
 void IWRAM_CODE Save_info_2_NOR(u32 info_offset, u16 * info_buffer,u32 buffersize)
 {
+	u16 savedIME = REG_IME;
+	REG_IME = 0;
 	u32 offset;
 	vu16* buf = (vu16*)info_buffer ;
 	register u32 loopwrite ;
@@ -320,7 +325,8 @@ void IWRAM_CODE Save_info_2_NOR(u32 info_offset, u16 * info_buffer,u32 buffersiz
 		}while(v1!=v2);
 	}			
 
-	*((vu16 *)(FlashBase_S98)) = 0xF0;	
+	*((vu16 *)(FlashBase_S98)) = 0xF0;
+	REG_IME = savedIME;
 }
 
 // --------------------------------------------------------------------
@@ -342,9 +348,9 @@ void IWRAM_CODE Save_SET_info(u16 * SET_info_buffer,u32 buffersize)
 void IWRAM_CODE Read_NORgame_info()
 {
 	register u32 loopwrite ;
-	for(loopwrite=0;loopwrite<sizeof(FM_NOR_FS)*0x40;loopwrite++)
+	for(loopwrite=0;loopwrite < sizeof pNorFS / sizeof(u16);loopwrite++)
 	{
-		((u16*)pNorFS)[loopwrite] = *((vu16 *)(FlashBase_S98+NOR_info_offset+loopwrite*2));
+		((vu16*)pNorFS)[loopwrite] = *((vu16 *)(FlashBase_S98+NOR_info_offset+loopwrite*2));
 	}
 }
 // --------------------------------------------------------------------
@@ -379,7 +385,7 @@ u8 IWRAM_CODE Get_NOR_FAT_info(u32 offset)
 // --------------------------------------------------------------------
 void IWRAM_CODE Save_NOR_FAT_info(void)
 {
-	Save_info_2_NOR(NOR_FAT_offset, NOR_FAT_buffer,NOR_FAT_SIZE);
+	Save_info_2_NOR(NOR_FAT_offset, (u16 *)NOR_FAT_buffer, NOR_FAT_SIZE);
 }
 
 // --------------------------------------------------------------------
@@ -445,123 +451,6 @@ void IWRAM_CODE Set_RTC_status(u16  status)
 }
 // --------------------------------------------------------------------
 // --------------------------------------------------------------------
-// --------------------------------------------------------------------
-void IWRAM_CODE FW_update(u16 DEcard_FW_readver,u16 FW_built_in_ver,void* FWbinaddress,u32 FWsize,u32 build_crc32,u32 FW_write_address)
-{
-	vu16 busy;
-	vu32 offset;
-	u32 offset_Y = 5;
-	u32 line_x = 17;
-	char msg[100];
-	
-	//DEBUG_printf("FW_update");
-	//wait_btn();
-	Clear(0, 0, 240, 160, RGB(0,18,24), 1);
-	
-	sprintf(msg,"Rev.Air FIRMWARE UPDATE");
-	DrawHZText12(msg,0,57,offset_Y+0*line_x, 0x7FFF,1);	
-	
-	u32 get_crc32 = crc32( FWbinaddress, FWsize);
-	//DEBUG_printf("get_crc32 %x ",get_crc32);
-	//wait_btn();
-	
-	if(get_crc32 != build_crc32)
-	{
-			sprintf(msg,"check crc32 error! crc32=%x",get_crc32);		
-			DrawHZText12(msg,0,2,offset_Y+1*line_x, RGB(31,00,00),1);
-			sprintf(msg,"press [B] to return");
-			DrawHZText12(msg,0,2,offset_Y+2*line_x, 0x7FFF,1);	
-			while(1)
-			{
-				VBlankIntrWait();	
-				
-				scanKeys();
-				u16 keys = keysDown();
-						
-				if (keys & KEY_B) {
-					return;
-				}
-			}		
-	}
-
-	sprintf(msg,"Current firmware version: V%02d",DEcard_FW_readver&0xFF);
-	DrawHZText12(msg,0,2,offset_Y+1*line_x, 0x7FFF,1);	
-	
-	sprintf(msg,"Will be updated to version: V%02d",FW_built_in_ver);
-	DrawHZText12(msg,0,2,offset_Y+2*line_x, 0x7FFF,1);	
-
-	sprintf(msg,"Press [A] to update");
-	DrawHZText12(msg,0,2,offset_Y+4*line_x, 0x7FFF,1);	
-	sprintf(msg,"Press [B] to cancel");
-	DrawHZText12(msg,0,2,offset_Y+5*line_x, 0x7FFF,1);	
-	
-	while(1)
-	{
-		VBlankIntrWait();	
-		
-		scanKeys();
-		u16 keys = keysDown();
-				
-		if (keys & KEY_A) {
-			SPI_Write_Disable();
-			Clear(2, offset_Y+4*line_x,220,15,RGB(0,18,24),1);	
-			Clear(2, offset_Y+5*line_x,220,15,RGB(0,18,24),1);	
-		
-			sprintf(msg,"progress:");		
-			DrawHZText12(msg,0,2,offset_Y+6*line_x, 0x7FFF,1);
-									
-			for(offset = 0x0000;offset<FWsize;offset+=256)
-			{
-					
-				sprintf(msg," %lu%%",(offset*100/FWsize+1));
-				Clear(54, offset_Y+6*line_x,120,15,RGB(0,18,24),1);	
-				DrawHZText12(msg,0,54,offset_Y+6*line_x, 0x7FFF,1);	
-				
-				FAT_table_buffer[0] = (FW_write_address + offset);//omega DE 0x80000
-				
-				dmaCopy(FWbinaddress+offset,&FAT_table_buffer[1],256);  
-				Send_FATbuffer(FAT_table_buffer,2); 
-								   
-				SPI_Write_Enable();
-				while(1)
-				{
-					busy = SD_Response();
-					if(busy==0) break;
-				}
-				SPI_Write_Disable();
-				//DEBUG_printf("count %x ",count);
-				//break;								
-			}		
-			sprintf(msg,"update finished,power off manual");
-			DrawHZText12(msg,0,2,offset_Y+8*line_x, 0x7FFF,1);	
-			
-			while(1);
-			break;
-		}	
-		else if (keys & KEY_B) {
-			break;
-		}
-	}
-}
-// --------------------------------------------------------------------
-void IWRAM_CODE Check_FW_update(/*u16 Current_FW_ver,u16 Built_in_ver*/)
-{
-	u16 DEair_FW_readver = Read_FPGA_ver() & 0x00FF;
-	//u16 DEair_FW_ver = DEair_FW_readver ;
-
-	//check FW
-	//scanKeys();
-	//u16 keys = keysDown();	
-	//
-	//if((DEair_FW_readver & 0xF000) == 0xC000){
-		//if((DEair_FW_ver < LX16_FW_built_in_ver)   /*|| (keys & KEY_L) */ ){
-			//FW_update(DEair_FW_readver,LX16_FW_built_in_ver,deair_FW3_bin,deair_FW3_bin_size,LX16_FW_crc32,LX16_write_address);
-		//}
-	//}		
-	if(DEair_FW_readver < LX16_FW_built_in_ver){
-		FW_update(DEair_FW_readver,LX16_FW_built_in_ver,LX16_newomega_top_bin_address,LX16_newomega_top_bin_size,LX16_FW_crc32,LX16_write_address);
-	}
-}
 // --------------------------------------------------------------------
 static const u32 crc32tab[] = {
  0x00000000L, 0x77073096L, 0xee0e612cL, 0x990951baL,

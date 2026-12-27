@@ -1,0 +1,28 @@
+EZ-FLASH Air EN 1.06 T2 | FW5 only | Experimental kernel update
+
+This replaces T1. Do not use T1 for NOR operations. Back up the microSD,
+including SAVER, and keep a known-good Air kernel available. Confirm FW:5
+on Help before installing. The update has no FPGA updater or bitstream.
+If your firmware differs, stop. Do not format NOR to troubleshoot.
+
+With power off, put only T2's ezairkernel.bin in the microSD root,
+preserving any previous update file elsewhere. Use Mode A and reliable
+power. Hold R at power-on. Confirm the kernel update with A only at the
+update screen. Do not interrupt it. Follow the completion instructions.
+
+Check Help for Air EN 1.06 T2. First test only the NOR list (L from SD).
+Return with R. Check the list against expected titles before writing.
+The list reads the saved FW5 directory and allocation map. It does not
+verify the ROM payloads. On a mismatch or missing games stop, note the
+exact message and do not erase, format or install games to fix it.
+If the list is correct, use a disposable test game before relying on saves.
+
+T2 bounds the directory read, avoids bank switching and flash writes while
+listing, validates allocations, and protects critical flash operations from
+interrupts. New allocations stay in RAM until game data has been sent.
+A cancelled format leaves the directory alone. Physical flash writes,
+deletes, game launch and saves have not been verified on an Air.
+The ARM reader and allocation logic passed 11 synthetic mGBA cases.
+Rebuild with Python preview/package.py. Run preview/build.py nor-test,
+then preview/test_nor.py for emulator tests in this workspace.
+Source base ezflash-team/ezairkernel ceab997. Font Terminus 6x12.

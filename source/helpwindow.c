@@ -13,7 +13,6 @@
 
 
 
-extern u16 gl_select_lang;
 u16 Rev;
 //---------------------------------------------------------------------------------
 void Show_ver(void)
@@ -33,13 +32,7 @@ void Show_help_window()
 	u32 linex= 15;
 	
 	Show_ver();
-	if(gl_select_lang == 0xE1E1)//english
-	{
 		DrawPic((u16*)gImage_English_manual, 240-70, 160-70, 70, 70, 0, 0, 1);//
-	}
-	else{
-		DrawPic((u16*)gImage_Chinese_manual, 240-70, 160-70, 70, 70, 0, 0, 1);//
-	}
 	DrawHZText12("L + R + START :",0,3,20+linex*0, gl_color_selected,1);
 		DrawHZText12(gl_LRSTART_help,0,92,20+linex*0, gl_color_text,1);
 		
@@ -55,7 +48,7 @@ void Show_help_window()
 	DrawHZText12("L+START       :",0,3,20+linex*4, gl_color_selected,1);
 		DrawHZText12(gl_LSTART_help,0,92,20+linex*4, gl_color_text,1);	
 	
-	sprintf(msg,"Rev.%s","Air");
+	sprintf(msg,"Air EN 1.06 T2");
 	DrawHZText12(msg,0,3,149, gl_color_text,1);	
 				
 	DrawHZText12(gl_online_manual,0,240-70-7,77, gl_color_text,1);

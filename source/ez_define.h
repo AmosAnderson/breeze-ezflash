@@ -57,7 +57,6 @@
 #define  DMA_COPY_MODE 0X1
 #define  SET_PARAMETER_MODE  0x2
 
-#define gImage_Chinese_manual 	(void*)0x08100000
 #define gImage_English_manual 	(void*)0x08102648
 
 #define gImage_splash						(void*)0x08104C90
@@ -97,7 +96,7 @@
 
 
 
-#define address_language 0
+// Settings word 0 is reserved for stock kernel compatibility.
 #define address_v_reset 1
 //#define address_v_rts	2
 //#define address_v_sleep 3
@@ -123,11 +122,3 @@
 
 #define address_saveMODE 64
 #define address_max 65
-
-
-#define LX16_FW_built_in_ver 5
-
-#define LX16_newomega_top_bin_address (void*)0x08195000
-#define LX16_newomega_top_bin_size  0x716A0
-#define LX16_write_address 0x100000
-#define LX16_FW_crc32 0xA6AAFD98

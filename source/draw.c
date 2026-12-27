@@ -6,8 +6,7 @@
 #include <string.h>
 
 #include "ez_define.h"
-#include "hzk12.h"
-#include "asc126.h"
+#include "latin6x12.h"
 #include "ezkernel.h"
 #include "draw.h"
 
@@ -84,118 +83,28 @@ void IWRAM_CODE DrawPic(u16 *GFX, u16 x, u16 y, u16 w, u16 h, u8 isTrans, u16 tc
 //---------------------------------------------------------------------------------
 void DrawHZText12(char *str, u16 len, u16 x, u16 y, u16 c, u8 isDrawDirect)
 {
-  u32 i,l,hi=0;
-  u32 location;
-	u8 cc,c1,c2;
-	u16 *v;
-	u16 *p1 = Vcache;
-	u16 *p2 = VideoBuffer;
-	u16 yy;
-	
-
-	if(isDrawDirect)
-		v = p2;
-	else
-		v = p1;
-
-	if(len==0)
-		l=strlen(str);
-	else
-		if(len>strlen(str))
-			l=strlen(str);
-		else
-			l=len;
-
-	if((u16)(len*6)>(u16)(240-x))
-		len=(240-x)/6;
-    while(hi<l)
-    {
-		c1 = str[hi];
-    	hi++;
-    	if(c1<0x80)  //ASCII
-    	{
-			yy = 240*y;
-    		location = c1*12;
-    		for(i=0;i<12;i++)
-			{
-				cc = ASC_DATA[location+i];
-				if(cc & 0x01)
-					v[x+7+yy]=c;
-				if(cc & 0x02)
-					v[x+6+yy]=c;
-				if(cc & 0x04)
-					v[x+5+yy]=c;
-				if(cc & 0x08)
-					v[x+4+yy]=c;
-				if(cc & 0x10)
-					v[x+3+yy]=c;
-				if(cc & 0x20)
-					v[x+2+yy]=c;
-				if(cc & 0x40)
-					v[x+1+yy]=c;
-				if(cc & 0x80)
-					v[x+yy]=c;
-				yy+=240;
-			}		
-    		x+=6;
-    		continue;
-    	}
-		else	//Double-byte
-		{	
-    		c2 = str[hi];
-    		hi++;
-    		if(c1<0xb0){   		
-    			location = ((c1-0xa1)*94+(c2-0xa1))*24;
-    		}
-    		else{
-    			location = (9*94+(c1-0xb0)*94+(c2-0xa1))*24;
-    		}
-
-			yy = 240*y;
-			for(i=0;i<12;i++)
-			{				
-				cc = acHZK12[location+i*2];
-				if(cc & 0x01)
-					v[x+7+yy]=c;
-				if(cc & 0x02)
-					v[x+6+yy]=c;
-				if(cc & 0x04)
-					v[x+5+yy]=c;
-				if(cc & 0x08)
-					v[x+4+yy]=c;
-				if(cc & 0x10)
-					v[x+3+yy]=c;
-				if(cc & 0x20)
-					v[x+2+yy]=c;
-				if(cc & 0x40)
-					v[x+1+yy]=c;
-				if(cc & 0x80)
-					v[x+yy]=c;
-								
-				cc = acHZK12[location+i*2+1];
-				if(cc & 0x01)
-					v[x+15+yy]=c;
-				if(cc & 0x02)
-					v[x+14+yy]=c;
-				if(cc & 0x04)
-					v[x+13+yy]=c;
-				if(cc & 0x08)
-					v[x+12+yy]=c;
-				if(cc & 0x10)
-					v[x+11+yy]=c;
-				if(cc & 0x20)
-					v[x+10+yy]=c;
-				if(cc & 0x40)
-					v[x+9+yy]=c;
-				if(cc & 0x80)
-					v[x+8+yy]=c;
-				yy+=240;
-			}
-			x+=12;
-		}
-	}
+    u16 *dst = isDrawDirect ? VideoBuffer : Vcache;
+    if (y > 148 || x > 234) return;
+    // Keep FatFs and stored paths in their original CP936 byte encoding.
+    // Count input bytes separately from displayed Latin glyphs.
+    for (unsigned i = 0; (!len || i < len) && x <= 234 && str[i]; ) {
+        unsigned ch = (u8)str[i++];
+        unsigned glyph = (ch >= 32 && ch <= 126 ? ch : '?') - 32;
+        if (ch >= 0x81 && ch <= 0xfe && (!len || i < len) &&
+            (u8)str[i] >= 0x40 && (u8)str[i] != 0x7f && (u8)str[i] <= 0xfe) {
+            unsigned code = (ch << 8) | (u8)str[i++];
+            for (unsigned k = 0; k < sizeof accentCodes / sizeof *accentCodes; k++)
+                if (accentCodes[k] == code) glyph = 95 + k;
+        }
+        for (unsigned row = 0; row < 12; row++) {
+            u8 bits = latin6x12[glyph][row];
+            for (unsigned col = 0; col < 6; col++)
+                if (bits & (0x80 >> col)) dst[(y + row) * 240 + x + col] = c;
+        }
+        x += 6;
+    }
 }
-//---------------------------------------------------------------------------------
+
 void DEBUG_printf(const char *format, ...)
 {
     char str[128];

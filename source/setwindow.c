@@ -1,3 +1,4 @@
+#include <string.h>
 #include <gba_systemcalls.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -12,7 +13,6 @@
 #include "Ezcard_OP.h"
 
 //extern const unsigned char __attribute__((aligned(4)))gImage_SET[76800];
-extern u16 gl_select_lang;
 //extern u16 gl_engine_sel;
 extern u16 gl_show_Thumbnail;
 //extern u16 gl_ingame_RTC_open_status;
@@ -21,7 +21,6 @@ extern u16 gl_ModeB_init;
 
 
 extern void CheckSwitch(void);
-extern void CheckLanguage(void);
 void save_setw_info(void);
 
 u16 SET_info_buffer [0x200]EWRAM_BSS;
@@ -42,7 +41,6 @@ u16 SET_info_buffer [0x200]EWRAM_BSS;
 u16 v_reset;
 
 u16 v_cheat;
-u16 language_sel;	
 
 
 u16 auto_save_sel;
@@ -76,6 +74,7 @@ u32 Setting_window(void)
 	u16 clean_pos;
 	u16 clean_w;
 	u32 re_show=1;
+	char last_time[128] = "";
 
 	u32 addon_sel=2;
 	
@@ -85,7 +84,6 @@ u32 Setting_window(void)
 	u8 edit_datetime[7]={0};
 	
 
-	u8 lang_pos = 1;
 	u8 auto_save_pos = 1;	
 	u8 ModeB_pos = 2;
 		
@@ -96,16 +94,8 @@ u32 Setting_window(void)
 	u32 x_offset = set_offset+9*6+3;
 	
 	u32 line_x = 17;
-	u32 line_MAX = 5;
+	u32 line_MAX = 4;
 			
-	if(gl_select_lang == 0xE1E1)
-	{
-		language_sel = 0;
-	}
-	else
-	{
-		language_sel = 1;
-	}	
 	v_reset = Read_SET_info(address_v_reset);
 
 	v_cheat = Read_SET_info(address_v_cheat);
@@ -145,34 +135,25 @@ u32 Setting_window(void)
 				sprintf(msg,"%s",gl_cheat);
 				DrawHZText12(msg,0,x_offset+12*6+15,y_offset+line_x,(addon_sel==1)?gl_color_selected:gl_color_text,1);
 			
-			//					
-			sprintf(msg,"%s",gl_language);
-			DrawHZText12(msg,0,set_offset,y_offset+line_x*2,gl_color_selected,1);			
-				Draw_select_icon(x_offset,y_offset+line_x*2,(language_sel == 0x0));
-				Draw_select_icon(x_offset+12*6,y_offset+line_x*2,(language_sel == 0x1));	
-				sprintf(msg,"%s",gl_en_lang);
-				DrawHZText12(msg,0,x_offset+15,y_offset+line_x*2,((language_sel==0)&&currstate&& (2== select))?gl_color_selected:gl_color_text,1);
-				sprintf(msg,"%s",gl_zh_lang);
-				DrawHZText12(msg,0,x_offset+12*6+15,y_offset+line_x*2,((language_sel==1)&&currstate&& (2== select))?gl_color_selected:gl_color_text,1);			
 			
 			//
 			VBlankIntrWait();			
 			sprintf(msg,"%s",gl_save);
-			DrawHZText12(msg,0,set_offset,y_offset+line_x*3,gl_color_selected,1);
-				Draw_select_icon(x_offset,y_offset+line_x*3,(auto_save_sel == 0x1));
+			DrawHZText12(msg,0,set_offset,y_offset+line_x*2,gl_color_selected,1);
+				Draw_select_icon(x_offset,y_offset+line_x*2,(auto_save_sel == 0x1));
 				sprintf(msg,"%s",gl_auto_save);
-				DrawHZText12(msg,0,x_offset+15,y_offset+line_x*3,(auto_save_pos==0)?gl_color_selected:gl_color_text,1);	
+				DrawHZText12(msg,0,x_offset+15,y_offset+line_x*2,(auto_save_pos==0)?gl_color_selected:gl_color_text,1);
 
 			//
 			sprintf(msg,"%s",gl_modeB_INITstr);
-			DrawHZText12(msg,0,set_offset,y_offset+line_x*4,gl_color_selected,1);
+			DrawHZText12(msg,0,set_offset,y_offset+line_x*3,gl_color_selected,1);
 			
-				Draw_select_icon(x_offset,y_offset+line_x*4,(ModeB_INIT == 0x0));
+				Draw_select_icon(x_offset,y_offset+line_x*3,(ModeB_INIT == 0x0));
 				sprintf(msg,"%s",gl_modeB_RUMBLE);
-				DrawHZText12(msg,0,x_offset+15,y_offset+line_x*4,(ModeB_pos==0)?gl_color_selected:gl_color_text,1);									
-				Draw_select_icon(x_offset+12*6,y_offset+line_x*4,(ModeB_INIT == 0x1));
+				DrawHZText12(msg,0,x_offset+15,y_offset+line_x*3,(ModeB_pos==0)?gl_color_selected:gl_color_text,1);
+				Draw_select_icon(x_offset+12*6,y_offset+line_x*3,(ModeB_INIT == 0x1));
 				sprintf(msg,"%s",gl_modeB_LINK);
-				DrawHZText12(msg,0,x_offset+12*6+15,y_offset+line_x*4,(ModeB_pos==1)?gl_color_selected:gl_color_text,1);	
+				DrawHZText12(msg,0,x_offset+12*6+15,y_offset+line_x*3,(ModeB_pos==1)?gl_color_selected:gl_color_text,1);
 					
 					
 					
@@ -185,11 +166,9 @@ u32 Setting_window(void)
 						clean_color = gl_color_btn_clean;					
 					else if((line== select) && (1== select) && (addon_sel==2)) 
 						clean_color = gl_color_btn_clean;	
-					else if((line== select) && (2== select) && (lang_pos==1)) 
+					else if((line== select) && (2== select) && (auto_save_pos==1))
 						clean_color = gl_color_btn_clean;	
-					else if((line== select) && (3== select) && (auto_save_pos==1)) 
-						clean_color = gl_color_btn_clean;	
-					else if((line== select) && (4== select) && (ModeB_pos==2)) 
+					else if((line== select) && (3== select) && (ModeB_pos==2))
 						clean_color = gl_color_btn_clean;							
 					
 					else 
@@ -250,8 +229,12 @@ u32 Setting_window(void)
 				if(day ==0)day=1;
 					
 				sprintf(msg,"%u/%02u/%02u %02d:%02d:%02d %s",UNBCD(datetime[0])+2000,month,day,HH,MM,SS, wkday);
-				ClearWithBG((u16*)gImage_SET,x_offset, y_offset, 22*6, 13, 1);	
-				DrawHZText12(msg,0,x_offset,y_offset,gl_color_text,1);	
+				if (strcmp(last_time, msg) != 0) {
+					VBlankIntrWait();
+					ClearWithBG((u16*)gImage_SET, x_offset, y_offset, 23*6, 13, 1);
+					DrawHZText12(msg, 0, x_offset, y_offset, gl_color_text, 1);
+					strcpy(last_time, msg);
+				}
 				VBlankIntrWait();
 
 
@@ -275,11 +258,11 @@ u32 Setting_window(void)
 					{
 						addon_sel = 0;
 					}	
-					else if(select==3)
+					else if(select==2)
 					{								
 						auto_save_pos = 0;
 					}
-					else if(select==4)
+					else if(select==3)
 					{								
 						ModeB_pos = 0;
 					}				
@@ -488,15 +471,11 @@ u32 Setting_window(void)
 								addon_sel ++;
 							}
 						}
-						else if(select ==2) //lang
-						{
-							language_sel = 1;								
-						}
-						else if(select ==3)//auto save
+						else if(select ==2)//auto save
 						{
 							auto_save_pos = 1;
 						}
-						else if	(select ==4)
+						else if	(select ==3)
 						{
 							if(ModeB_pos<2){
 								ModeB_pos ++;
@@ -519,15 +498,11 @@ u32 Setting_window(void)
 								addon_sel --;
 							}		
 						}
-						else if(select ==2) //lang
-						{
-								language_sel = 0;
-						}						
-						else if(select ==3)//auto save
+						else if(select ==2)//auto save
 						{
 								auto_save_pos = 0;
 						}
-						else if(select ==4)	
+						else if(select ==3)
 						{
 							if(ModeB_pos){
 								ModeB_pos--;
@@ -539,6 +514,7 @@ u32 Setting_window(void)
 						if((0== select) && (edit_pos==7)){
 							rtc_enable();
 							rtc_set(edit_datetime);
+							last_time[0] = 0;
 							rtc_disenable();
 							delay(0x200);
 							Set_OK = 0;//!Set_OK;
@@ -560,13 +536,6 @@ u32 Setting_window(void)
 						}
 						else if(select == 2) 
 						{
-							save_setw_info();
-							CheckLanguage(); //read again    	
-							ClearWithBG((u16*)gImage_SET,0, 20, 240, 160-20, 1);
-							Set_OK = 0;													
-						}
-						else if(select == 3) 
-						{
 							switch(auto_save_pos)
 							{
 								case 0:auto_save_sel = !auto_save_sel;break;
@@ -583,7 +552,7 @@ u32 Setting_window(void)
 									}
 							}	
 						}
-						else if(select == 4) 
+						else if(select == 3)
 						{
 							switch(ModeB_pos)
 							{
@@ -610,13 +579,7 @@ void save_setw_info(void)
 {
 	u32 address;
 		
-	if(language_sel == 0x0){//english						
-		SET_info_buffer[address_language] = 0xE1E1;
-	}
-	else{					
-		SET_info_buffer[address_language] = 0xE2E2;
-	}	
-	
+	SET_info_buffer[0] = Read_SET_info(0); // Preserve the stock language preference.
 	SET_info_buffer[address_v_reset] = v_reset;
 	SET_info_buffer[address_v_cheat] = v_cheat;	
 	
