@@ -1,0 +1,159 @@
+# Breeze changelog
+
+These custom kernels build on the official EZ-FLASH Air 1.06
+[source at `ceab997`](https://github.com/ezflash-team/ezairkernel/commit/ceab997cce40f87d99e03dd807818520c577b00a).
+They require FW5 already installed. None includes an FPGA update or performs
+the vendor's FW5 migration.
+
+Dates follow the first recorded build or source commit. Each comparison
+links to the full changes, including tools, tests and packaging.
+
+## Breeze 0.7 / T7 — 27 December 2026
+
+[Changes since T6.2](https://github.com/AmosAnderson/breeze-ezflash/compare/8f9ddbbe7e459bc94cd0e1168499b18820b1f1f5...88bb21e35c0a4b41ea5b3c0ac0c360aa28af6048) · [Release and test plan](release/Breeze-0.7-T7/RELEASE.md) · [Installation](release/Breeze-0.7-T7/INSTALL.txt)
+
+**Cartridge testing is pending.** T7 combines the T6.2 interface with the
+T6.1 review fixes. The following changes first shipped together in T7.
+
+### Saves and card writes
+
+- Preserve an interrupted first save under `/SAVER/Breeze/Interrupted/` so the next backup can proceed.
+- Number repeated interruptions to avoid overwriting earlier recovery files.
+- Remove a known partial blank file after a failed creation to free card space.
+- Reject invalid pending save names while accepting valid multibyte CP936 characters.
+- Report failures writing the second FAT copy.
+- Create `/SAVER` when setting a manual save type on a fresh card.
+- Check both the write and close results for per-game `.mde` files.
+
+### NOR installation and cheats
+
+- Plan the complete image before reserving NOR or changing the game's entry point.
+- Check the last ROM page for short reads and calculate whether an extra 128 KiB page is needed.
+- Enforce the 32 MiB patch limit and 8 KiB handler budget. Show “Add-on won't fit” when a clean install is needed.
+- Bound patch writes to the current page and handle NES markers located on an earlier page.
+- Skip the unused launch-table check during installation of fragmented files.
+- Read LF and CRLF cheat files without dropping the last digit.
+- Check cheat group boundaries, file reads and selection sizes. Reject malformed or empty selections with an explanation.
+- Limit the combined selection to 960 byte writes, leaving space for the handler.
+
+### Library, settings and testing
+
+- Prevent a missing favorite folder from redirecting to a same-named file at the card root.
+- Preserve Mode B when saving unrelated settings.
+- Limit days to the selected month and adjust the day when changing month or leap year.
+- Combined the review tests with all three accent checks. mGBA passed 59 save and mode-file checks, 45 cheat checks, 12 NOR directory cases plus patch placement checks, and 17 artwork and preference cases.
+- Captured 16 UI screens and compared ten screens per accent. Verified the packaged splash and expected missing-card error in mGBA.
+- Published the T7 preview, ZIP, checksum and rollback instructions. Updated the Windows checksum command in `88bb21e`.
+
+## Breeze 0.6.2 / T6.2 — 26 December 2026
+
+[Changes since T6.1](https://github.com/AmosAnderson/breeze-ezflash/compare/2c4721bcee82d3cb69e4e986482c9914c6537dc2...8f9ddbbe7e459bc94cd0e1168499b18820b1f1f5) · [Accent guide](release/Breeze-0.6.2-T6.2/INSTALL.txt)
+
+- Applied the saved Lagoon, Mint or Sunrise accent to the wind symbol and active tab on SD, NOR, Setup and Help.
+- Extended the accent to Setup labels, checkboxes and clock focus.
+- Updated navigation hints and game action highlights to follow the same choice.
+- Kept Lagoon during early startup. Preserved warning, favorite, installed-game and artwork colors.
+- Added pixel comparisons for ten screens per accent and checks for saved and invalid preferences.
+- Archived the verified ZIP on 27 December in `8f9ddbb`. Save and NOR behavior stayed at T6.1.
+
+## Breeze T6.1 REVIEW — 26 December 2026
+
+[Candidate changes from T6.1](https://github.com/AmosAnderson/breeze-ezflash/compare/2c4721bcee82d3cb69e4e986482c9914c6537dc2...39b91fd0176ce0ac6ae26d25f636bf77fab59593) · [Review findings](release/Breeze-0.6.1-T6.1/REVIEW.md)
+
+This development build branched from T6.1. Its fixes went into T7 and
+were absent from the T6.1 and T6.2 cartridge packages.
+
+- Added interrupted-save recovery, filename validation, partial-file cleanup and mirrored FAT error reporting.
+- Fixed manual save-type creation and write checks.
+- Reworked patch placement, page bounds, NES marker handling and the fragmented-file installation check.
+- Replaced the cheat reader and selector with bounded parsing and a combined code limit.
+- Fixed missing favorite paths, Mode B persistence and calendar validation.
+- Added cheat fixtures and extended save, NOR, clock and Mode B tests.
+- Audited 1,460 local cheat files. Of 77,326 individual options, 77,209 decoded and 117 were rejected. This measured parsing only.
+
+## Breeze 0.6.1 / T6.1 — 26 December 2026
+
+[Changes since T6](https://github.com/AmosAnderson/breeze-ezflash/compare/c0c18b471df230f081801b70660d5793a4e7704d...2c4721bcee82d3cb69e4e986482c9914c6537dc2) · [Code review](release/Breeze-0.6.1-T6.1/REVIEW.md)
+
+- Tied Mode B FRAM commands to the physical NOR page in both the menu and the transfer operation. Deleting the first game could previously expose its commands on the next visible entry.
+- Cleared the previous game's cheat selection when opening SD actions.
+- Required all four GBA ID bytes before installation and gave artwork lookup its own ID buffer.
+- Restored support for the Air pack's top-down BMPs and corrected row order for bottom-up images.
+- Validated image headers, retained Air colors and handled mixed-case IDs and the dot directory used by `1.42`.
+- Stopped the third browser row from painting over the artwork during idle redraw.
+- Added checks for missing, truncated and malformed art, switching games and pixel accuracy after redraw.
+- Added a NOR fixture with the first physical page free. The release passed 17 artwork cases, 12 NOR cases and 29 save checks.
+
+## Breeze 0.6 / T6 — 26 December 2026
+
+[Official Air 1.06 through T6](https://github.com/AmosAnderson/breeze-ezflash/compare/ceab997cce40f87d99e03dd807818520c577b00a...c0c18b471df230f081801b70660d5793a4e7704d) · [Controls and installation](release/Breeze-0.6-T6/INSTALL.txt)
+
+This cumulative entry covers T1 through T6, starting from the official
+Air 1.06 kernel. Later entries describe changes since the preceding release.
+
+**Do not flash T1.** A NOR directory buffer overrun was confirmed and a
+freeze was reported. [T2](release/Air-EN-1.06-T2/INSTALL.txt) fixed the overrun.
+
+### English interface and kernel compatibility
+
+- Switched the interface to English and removed the language chooser.
+- Replaced the original fonts with the Terminus 6×12 Latin subset.
+- Tightened memory and browser list bounds.
+- Removed the FPGA updater from the custom kernel.
+- Preserved CP936 filesystem paths, mapped supported accented characters and clipped text at screen edges.
+- Reserved the stock language settings word and used the English cheat directory.
+- Moved the 6,000-byte cheat line buffer to internal RAM.
+
+### Browser and interface
+
+- Unified SD, NOR, Setup and Help under a tabbed interface with a clock, game actions and on-screen controls.
+- Added D-pad paging, file sizes, position counts and empty-folder messages.
+- Added Original, No extension and Short titles display modes. Short titles hide common regions and revisions without renaming files.
+- Added Relaxed, Normal and Fast key repeat plus Lagoon, Mint and Sunrise accents.
+- Made Select toggle the existing `/IMGS` artwork panel and remember the choice.
+- Displayed “Limit” when a directory exceeds 256 folders or 512 files, or names reach 100 bytes.
+- Hid Breeze's internal settings and save-history folders from the browser.
+- Added messages for unreadable folders, directory errors and unsupported files.
+- Added confirmation for deleting the selected SD file with L + Start.
+
+### Library and preferences
+
+- Added the Start menu with Favorites, Recently played, Restore save, NOR storage, Breeze settings and About Breeze.
+- Stored up to eight favorites, distinguishing SD paths from NOR entries.
+- Offered to remove missing favorites and reported uninstalled recent games.
+- Remembered ten recent NOR launches and the last opened game.
+- Alternated checksummed preferences between `/BREEZE/A.DAT` and `/BREEZE/B.DAT` and reported failed writes.
+- Marked same-named NOR entries and offered to jump to them from SD. This compares filenames only.
+
+### Saves and storage
+
+- Kept live `.sav` and `.esv` files in `/SAVER` and staged replacements in `/SAVER/Breeze/New`.
+- Reopened and compared staged data before replacing a live save. Stopped suspect blank overwrites.
+- Rotated only changed data through three backup slots, newest first.
+- Added a restore picker with slot sizes and confirmation. Restoring moves the current save to slot 1 for recovery and takes effect on the next Mode A launch.
+- Kept failed backups pending, offered retry and required explicit confirmation to discard progress.
+- Checked the length and value of manual save-type files when reading them.
+- Reset SD retries for each read batch and disabled SD access on failed transfers.
+
+### NOR management
+
+- Fixed the T1 NOR directory buffer overrun by bounding the directory read.
+- Listed the FW5 directory without bank switching or flash writes.
+- Rejected invalid entries, overlapping allocations and directory/map mismatches. Distinguished an empty list from a read error.
+- Protected critical flash operations from interrupts.
+- Kept new allocations in memory until game data was sent.
+- Left the directory unchanged when formatting was canceled.
+- Checked ROM sizes and read lengths and padded partial blocks with `0xFF`.
+- Compacted the NOR directory after deletion and cleared the unused final entry.
+
+- Displayed used capacity, game count, free space and the largest contiguous gap.
+- Added installation progress and optional 128 KiB block readback. Reported verification failures.
+- Added confirmation prompts for removing a NOR game and for transferring saves in either direction between FRAM and SD.
+- Required a second confirmation with Select + Start to format NOR.
+
+### Development tools and testing
+
+- Added the English mGBA preview, simulated settings, Python build and packaging tools, and Terminus license.
+- Added 11 synthetic mGBA directory and allocation tests. Preserved the FW5-tested T2 package in `0318b05`.
+- Added a simulated Breeze library, generated interface artwork and mGBA browser tests.
+- Added 29 save checks on simulated FAT16 storage and matching and mismatching readback tests alongside 11 NOR directory cases.

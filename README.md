@@ -2,6 +2,8 @@
 
 **Breeze 0.7 / T7** targets Air FW5. Emulator checks passed. Physical testing is pending.
 
+See the [version history and changelog](CHANGELOG.md) for custom kernel changes since the official Air 1.06 baseline.
+
 [Release ZIP](release/Breeze-0.7-T7.zip) | [Changes and test plan](release/Breeze-0.7-T7/RELEASE.md) | [Setup and rollback](release/Breeze-0.7-T7/INSTALL.txt) | [T6.2 backup](release/Breeze-0.6.2-T6.2.zip)
 
 Use the [Breeze build and test instructions](preview/README.md) for this version.
