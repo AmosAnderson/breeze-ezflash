@@ -1,1030 +1,395 @@
 #include <gba_systemcalls.h>
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <gba_base.h>
 #include <gba_input.h>
-#include <gba_dma.h>
 
 #include "ezkernel.h"
 #include "showcht.h"
 #include "draw.h"
-
-
-FM_CHT_LINE tmpCHTFS ;
-
-u8 *pCHTbuffer = (u8*)(pReadCache + 0x2000); //patchbuffer
-
-
-ST_entry pCHEAT[3000]EWRAM_BSS;
-u32 gl_cheat_count;
-
-
-u16 gl_color_chtBG    = RGB(4,8,0xC);
-//------------------------------------------------------------------
-
+#include "breeze.h"
 
 extern FIL gfile;
-// Put the 6000-byte line buffer in IWRAM so the external buffers fit.
-char buf[MAX_BUF_LEN];
-char _paramv[MAX_BUF_LEN] EWRAM_BSS;
-extern void Draw_select_icon(u32 X,u32 Y,u32 mode);
-//------------------------------------------------------------------
-//------------------------------------------------------------------
-void Trim(char s[])
+extern void Draw_select_icon(u32 X, u32 Y, u32 mode);
+
+ST_entry pCHEAT[3000] EWRAM_BSS;
+u32 gl_cheat_count;
+static const u16 gl_color_chtBG = RGB(4,8,0xC);
+
+// Menu data shares the temporary ROM read cache. Keep the input line in
+// IWRAM and the combined value in EWRAM, as in the stock kernel.
+static char buf[MAX_BUF_LEN];
+static char value[MAX_BUF_LEN] EWRAM_BSS;
+#define MENU_OFFSET 0x2000
+#define MAX_ROWS ((MAX_pReadCache_size - MENU_OFFSET) / sizeof(FM_CHT_LINE))
+#define PAGE_ROWS 10
+#define LOCAL_CHEAT 0xffff
+static u32 cached[PAGE_ROWS];
+static FM_CHT_LINE *const rows = (FM_CHT_LINE *)(pReadCache + MENU_OFFSET);
+
+static char *trim(char *s)
 {
-	int n;
-	for(n = strlen(s) - 1; n >= 0; n--)
-	{
-		if(s[n]!=' ' && s[n]!='\t' && s[n]!='\n')
-			break;
-		s[n] = '\0';
-	}
+    while (*s == ' ' || *s == '\t') ++s;
+    size_t n = strlen(s);
+    while (n && strchr(" \t\r\n", s[n-1])) s[--n] = 0;
+    return s;
 }
-//------------------------------------------------------------------
-void Get_KEY_val(FIL* file,char*KEY_section,char*KEY_secval,char getbuff[])
+
+// FatFs is configured for byte input with CR preserved. While indexing,
+// keep just the head of an oversized line and consume its tail. Never
+// decode a partial line, even if the prefix looks like a complete code.
+static char *readLine(FIL *file, int indexing)
 {
-	int text_comment = 0;
-
-	int in_section=0;
-	//int keyval_count=0;
-
-	char section[MAX_KEY_LEN] = {0};
-
-	f_lseek(&gfile, 0x0);
-	while(f_gets(buf, MAX_KEY_LEN, &gfile) != NULL)
-	{
-		Trim(buf);
-    // to skip text comment with flags /* ...*/
-    if (buf[0] != '#' && (buf[0] != '/' || buf[1] != '/'))
-    {
-			if (strstr(buf, "/*") != NULL)
-			{
-				text_comment = 1;
-				continue;
-			}
-			else if (strstr(buf, "*/") != NULL)
-			{
-				text_comment = 0;
-				continue;
-			}
+    FSIZE_t start = f_tell(file);
+    if (!f_gets(buf, sizeof buf, file) || f_error(file)) return NULL;
+    size_t n = strlen(buf);
+    if (!n || f_tell(file) - start != n) return NULL;
+    if (buf[n-1] != '\n' && !f_eof(file)) {
+        if (!indexing) return NULL;
+        do {
+            if (!f_gets(value, sizeof value, file) || f_error(file)) return NULL;
+        } while (!strchr(value, '\n') && !f_eof(file));
     }
-    if (text_comment == 1)
-	  {
-			continue;
+    char *line = trim(buf);
+    char *comment = strchr(line, '#');
+    if (comment && *line != '[') *comment = 0;
+    return trim(line);
+}
+
+// Some legacy English .cht files omit the closing bracket or wrap a
+// heading onto another line. The opening bracket still starts a group.
+static char *headingName(char *line)
+{
+    char *end = strrchr(line, ']');
+    if (end) *end = 0;
+    return trim(line + 1);
+}
+
+static void label(char *dst, const char *s)
+{
+    size_t n = strlen(s);
+    if (n >= MAX_KEY_LEN) n = MAX_KEY_LEN - 1;
+    memcpy(dst, s, n);
+    dst[n] = 0;
+}
+
+// Keep only the ten visible labels. Each row in the rest of the index
+// costs four bytes, enough for even the largest bundled cheat lists.
+static char *rowLabel(FIL *file, unsigned i)
+{
+    unsigned slot = i % PAGE_ROWS;
+    char *name = (char *)pReadCache + slot * MAX_KEY_LEN;
+    if (cached[slot] != i+1) {
+        if (f_lseek(file, rows[i].offset) != FR_OK || f_tell(file) != rows[i].offset)
+            return NULL;
+        char *s = readLine(file, 1);
+        if (!s) return NULL;
+        if (rows[i].is_section) {
+            if (*s != '[') return NULL;
+            s = headingName(s);
+        }
+        else {
+            char *eq = strchr(s, '=');
+            if (!eq) return NULL;
+            *eq = 0;
+        }
+        label(name, trim(s));
+        cached[slot] = i+1;
     }
+    return name;
+}
 
-		int buf_len = strlen(buf);
-          
-    // ignore and skip the line with first chracter '#', '=' or '/'
-    if (buf_len <= 1 || buf[0] == '#' || buf[0] == '=' || buf[0] == '/')
-    {
-    	in_section =0;
-        continue;
-    }
-
-		char _paramk[MAX_KEY_LEN] = {0}; 
-		char _paramv[/*MAX_VAL_LEN*/MAX_KEY_LEN] = {0};
-
-    int _kv=0, _klen=0, _vlen=0;
-    int i = 0;
-
-    int is_section=0;
-    int section_len=0;
-    //int _val_len=0;
-
-    for (i=0; i<buf_len; ++i)
-    {
-      if (buf[i] == ' ')
-          continue;
-
-			if (buf[i] == '[')
-			{
-				is_section = 1;
-				in_section = 0;
-				
-				memset(section,0,MAX_KEY_LEN);
-				continue;
-			}
-
-			if(is_section == 1 && buf[i] != ']')
-			{
-				section[section_len++] = buf[i];
-				continue;
-			}
-      else if (buf[i] == ']')
-      {
-          is_section = 0;
-          in_section = 1;
-          //_val_len = 0;
-          break;
-      }
-
-			if(in_section ==1)
-			{				
-				// scan param key name
-        if (_kv == 0 && buf[i] != '=')
-        {
-            if (_klen >= MAX_KEY_LEN)
-                break;
-            _paramk[_klen++] = buf[i];
+// Index each option by its file position. A pair of long names with the
+// same displayed prefix must never resolve to each other's cheat codes.
+static int readMenu(FIL *file, char *title, unsigned *count)
+{
+    int inSection = 0, info = 0, comment = 0;
+    *count = 0;
+    *title = 0;
+    memset(cached, 0, sizeof cached);
+    if (f_size(file) > 0x3fffffffu || f_lseek(file, 0) != FR_OK) return 0;
+    while (!f_eof(file)) {
+        u32 offset = f_tell(file);
+        char *line = readLine(file, 1);
+        if (!line) return 0;
+        if (comment || !strncmp(line, "/*", 2)) {
+            comment = strstr(line, "*/") == NULL;
             continue;
         }
-        else if (buf[i] == '=')
-        {
-            _kv = 1;
-            continue;
+        if (!*line || *line == '/' || *line == '=') continue;
+        int heading = *line == '[';
+        if (heading) {
+            line = headingName(line);
+            info = !strcasecmp(line, "GameInfo");
+            inSection = !info;
+            if (info) continue;
+        } else {
+            char *eq = strchr(line, '=');
+            if (!eq) continue; // Continuation of the previous option.
+            *eq = 0;
+            line = trim(line);
+            if (info && !strcasecmp(line, "Name")) label(title, trim(eq + 1));
+            if (!inSection) continue;
         }
-	      	
-	      // scan param key value
-	      if (_vlen >= MAX_KEY_LEN || buf[i] == '#')
-					break;
-	                
-	      _paramv[_vlen++] = buf[i];
-	    }
-	          
-	  }
-     //DEBUG_printf("KEY_section %s, section %s",KEY_section,section);	     
-		if( strcmp(KEY_section,section)== 0)
-		{
-			if( strcmp(KEY_secval,_paramk) == 0)
-			{
-				strcpy(getbuff,_paramv); 
-
-				return ;	
-			}				
-		}
-		if (strcmp(_paramk, "")==0 || strcmp(_paramv, "")==0)
-			continue;
-
-		memset(buf,0,MAX_KEY_LEN) ;
-  }
-}
-//------------------------------------------------------------------
-u32 Get_CHT_val(FIL* file,char*KEY_section,char*KEY_secval/*,char getbuff[]*/)
-{
-	int text_comment = 0;
-
-	int in_section=0;
-	//int keyval_count=0;
-
-	char section[MAX_KEY_LEN] = {0};
-
-	f_lseek(&gfile, 0x0);
-	while(f_gets(buf, MAX_BUF_LEN, &gfile) != NULL)
-	{
-		Trim(buf);
-    // to skip text comment with flags /* ...*/
-    if (buf[0] != '#' && (buf[0] != '/' || buf[1] != '/'))
-    {
-			if (strstr(buf, "/*") != NULL)
-			{
-				text_comment = 1;
-				continue;
-			}
-			else if (strstr(buf, "*/") != NULL)
-			{
-				text_comment = 0;
-				continue;
-			}
+        if (!*line || *count >= MAX_ROWS) return 0;
+        FM_CHT_LINE *row = &rows[(*count)++];
+        row->is_section = heading;
+        row->select = 0;
+        row->offset = offset;
     }
-    if (text_comment == 1)
-	  {
-			continue;
+    return !comment && !f_error(file);
+}
+
+static int hexField(const char **cursor, unsigned limit, u32 *result)
+{
+    const char *p = *cursor;
+    while (*p == ' ' || *p == '\t') ++p;
+    if (*p == '0' && (p[1] == 'x' || p[1] == 'X')) p += 2;
+    u32 number = 0;
+    unsigned n = 0;
+    while (*p && *p != ',' && *p != ';') {
+        unsigned c = (u8)*p++;
+        if (c == ' ' || c == '\t') continue;
+        if (++n > limit) return 0;
+        if (c >= '0' && c <= '9') c -= '0';
+        else if (c >= 'a' && c <= 'f') c -= 'a' - 10;
+        else if (c >= 'A' && c <= 'F') c -= 'A' - 10;
+        else return 0;
+        number = (number << 4) | c;
     }
+    *cursor = p;
+    *result = number;
+    return n != 0;
+}
 
-		int buf_len = strlen(buf);
-		//DEBUG_printf("cht buf_len %x",buf_len);	    
-          
-    // ignore and skip the line with first chracter '#', '=' or '/'
-    if (buf_len <= 1 || buf[0] == '#' || buf[0] == '=' || buf[0] == '/')
-    {
-    	in_section =0;
-        continue;
+// Each run is an address followed by one or more consecutive bytes.
+// A semicolon starts a new run. Publish the count only after all selected
+// options have decoded successfully.
+static int decode(const char *p, unsigned *count)
+{
+    if (!*p) return 0;
+    while (*p) {
+        u32 address;
+        if (!hexField(&p, 8, &address) || *p != ',') return 0;
+        // Normalize fully qualified GBA RAM addresses to the format
+        // consumed by Patch_Reset_Cheat.
+        if (address >= 0x02000000 && address < 0x02040000) address -= 0x02000000;
+        if (address >= 0x03000000 && address < 0x03008000) address -= 0x03000000 - 0x40000;
+        u32 end = address < 0x40000 ? 0x40000 : 0x48000;
+        while (*p == ',') {
+            ++p;
+            u32 byte;
+            if (!hexField(&p, 2, &byte) || address >= end || *count >= MAX_CHEAT_CODES)
+                return 0;
+            pCHEAT[(*count)++] = (ST_entry){address++, byte};
+        }
+        if (*p == ';') ++p;
     }
+    return 1;
+}
 
-		char _paramk[MAX_KEY_LEN] = {0}; 
-		//char _paramv[/*MAX_VAL_LEN*/MAX_KEY_LEN] = {0};
-
-    int _kv=0, _klen=0, _vlen=0;
-    int i = 0;
-
-    int is_section=0;
-    int section_len=0;
-    //int _val_len=0;
-
-    for (i=0; i<buf_len; ++i)
-    {
-      if (buf[i] == ' ')
-          continue;
-
-			if (buf[i] == '[')
-			{
-				is_section = 1;
-				in_section = 0;
-				
-				memset(section,0,MAX_KEY_LEN);
-				continue;
-			}
-
-			if(is_section == 1 && buf[i] != ']')
-			{
-				section[section_len++] = buf[i];
-				continue;
-			}
-      else if (buf[i] == ']')
-      {
-          is_section = 0;
-          in_section = 1;
-          //_val_len = 0;
-          break;
-      }
-
-			if(in_section ==1)
-			{				
-				// scan param key name
-        if (_kv == 0 && buf[i] != '=')
-        {
-            if (_klen >= MAX_KEY_LEN)
-                break;
-            _paramk[_klen++] = buf[i];
-            continue;
+static int readOption(FIL *file, const FM_CHT_LINE *row, u32 end, unsigned *count)
+{
+    if (f_lseek(file, row->offset) != FR_OK || f_tell(file) != row->offset)
+        return 0;
+    char *line = readLine(file, 0);
+    char *eq = line ? strchr(line, '=') : NULL;
+    if (!eq) return 0;
+    if (eq[1] == '=') ++eq; // Some legacy entries use a double separator.
+    line = trim(eq + 1);
+    size_t used = 0;
+    for (;;) {
+        size_t n = strlen(line);
+        if (n >= sizeof value - used) return 0;
+        memcpy(value + used, line, n);
+        used += n;
+        if (f_tell(file) >= end) break;
+        line = readLine(file, 0);
+        if (!line) return 0;
+        if (!*line || *line == '/' || *line == '[' || strchr(line, '=')) break;
+    }
+    // The bundled English pack also uses CP936 full-width spaces and
+    // punctuation. Normalize just these separators, never guessing digits.
+    size_t out = 0;
+    for (size_t i = 0; i < used; ++i) {
+        u8 c = value[i], next = i+1 < used ? (u8)value[i+1] : 0;
+        if (c == 0xa1 && next == 0xa1) { ++i; continue; }
+        if (c == 0xa3 && (next == 0xac || next == 0xbb)) {
+            c = next == 0xac ? ',' : ';';
+            ++i;
         }
-        else if (buf[i] == '=')
-        {
-            _kv = 1;
-            continue;
-        }	      	
-	      // scan param key value
-	      if (_vlen >= MAX_BUF_LEN || buf[i] == '#')
-					break;
-	                
-	      _paramv[_vlen++] = buf[i];
-	    }
-	          
-	  }
-	  _vlen--; //remove 0xd
-	    
-     //DEBUG_printf("KEY_section %s, section %s",KEY_section,section);	     
-		if( strcmp(KEY_section,section)== 0)
-		{
-			if( strcmp(KEY_secval,_paramk) == 0)
-			{
-			  //0111 Multi-line
-			  while(f_gets(buf, MAX_BUF_LEN, &gfile) != NULL)
-				{
-					Trim(buf);
-			    // to skip text comment with flags /* ...*/
-			    if (buf[0] != '#' && (buf[0] != '/' || buf[1] != '/'))
-			    {
-						if (strstr(buf, "/*") != NULL)
-						{
-							text_comment = 1;
-							break;
-						}
-						else if (strstr(buf, "*/") != NULL)
-						{
-							text_comment = 0;
-							break;
-						}
-			    }
-			    if (text_comment == 1)
-				  {
-						break;
-			    }
-
-					int buf_len = strlen(buf);
-					//DEBUG_printf("cht buf_len %x",buf_len);	    
-			          
-			    // ignore and skip the line with first chracter '#', '=' or '/'
-			    if (buf_len <= 1 || buf[0] == '#' || buf[0] == '=' || buf[0] == '/')
-			    {	    	
-			        break;
-			    }
-			    for (i=0; i<buf_len; ++i)
-		    	{
-		     	 	if (buf[i] == '=')
-		          goto endcht;
-		      }
-			    for (i=0; i<buf_len; ++i)
-		    	{
-						_paramv[_vlen++] = buf[i];
-		      }
-		       _vlen--; //remove 0xd
-		      //DEBUG_printf("%x %x %x %x %x %x %x %x", buf[0],buf[1], buf[2],buf[3], buf[4],buf[5], buf[6],buf[7]);	
-		      //wait_btn();
-			    
-			  }			  			  
-			  endcht:
-				return _vlen;	
-			}				
-		}
-		if (strcmp(_paramk, "")==0 || strcmp(_paramv, "")==0)
-			continue;
-
-		memset(buf,0,MAX_KEY_LEN) ;
-  }
-  return 0;
+        value[out++] = c;
+    }
+    value[out] = 0;
+    return decode(value, count);
 }
-//------------------------------------------------------------------
-u32 Get_all_Section_val(FIL* file)
+
+static int loadSelected(FIL *file, unsigned total)
 {
-	char buf[MAX_sectionVAL_LEN];
-	int text_comment = 0;
+    unsigned count = 0;
+    gl_cheat_count = 0;
+    for (unsigned i = 0; i < total; i++) {
+        if (!rows[i].select) continue;
+        u32 end = i+1 < total ? rows[i+1].offset : f_size(file);
+        if (!readOption(file, &rows[i], end, &count)) return 0;
+    }
+    gl_cheat_count = count;
+    return 1;
+}
 
-	int in_section=0;
-	//char keyval[10][25];
-	//int keyval_count=0;
-	u32 Line = 0;
+static void toggleOption(unsigned at, unsigned total)
+{
+    if (at >= total || rows[at].is_section) return;
+    for (unsigned i = at; i && !rows[i-1].is_section; --i) rows[i-1].select = 0;
+    for (unsigned i = at+1; i < total && !rows[i].is_section; ++i) rows[i].select = 0;
+    rows[at].select ^= 1;
+}
 
+// Work with absolute row numbers, skipping headers even when there are
+// consecutive empty groups. Page moves stop on a selectable row.
+static unsigned moveOption(unsigned at, unsigned total, int delta)
+{
+    int dir = delta < 0 ? -1 : 1;
+    int i = (int)at + delta;
+    if (i < 0) i = 0;
+    if (i >= (int)total) i = (int)total - 1;
+    int target = i;
+    while (i >= 0 && i < (int)total && rows[i].is_section) i += dir;
+    if (i >= 0 && i < (int)total) return i;
+    i = target;
+    while (i >= 0 && i < (int)total && rows[i].is_section) i -= dir;
+    return i >= 0 && i < (int)total ? (unsigned)i : total;
+}
 
-	char section[MAX_KEY_LEN] = {0};
-
-	//fseek(file,0x0,SEEK_SET);
-	f_lseek(&gfile, 0x0);
-	while(f_gets(buf, MAX_sectionVAL_LEN, &gfile) != NULL)
-	{
-		memset(tmpCHTFS.LINEname,0x00,MAX_KEY_LEN);
-		Trim(buf);
-		// to skip text comment with flags /* ...*/
-		if(buf[0] == '-'  && buf[1] == '-')
-			break;
-		if (buf[0] != '#' && (buf[0] != '/' || buf[1] != '/'))
-		{
-		    if (strstr(buf, "/*") != NULL)
-		    {
-		        text_comment = 1;
-		        continue;
-		    }
-		    else if (strstr(buf, "*/") != NULL)
-		    {
-		        text_comment = 0;
-		        continue;
-		    }
-		}
-		if (text_comment == 1)
-		{
-		    continue;
-		}
-
-		int buf_len = strlen(buf);            
-		
-		// ignore and skip the line with first chracter '#', '=' or '/'
-		if (buf_len <= 1 || buf[0] == '#' || buf[0] == '=' || buf[0] == '/')
-		{
-			in_section =0;
-		    continue;
-		}
-		char _paramk[MAX_KEY_LEN] = {0}; 
-		//char _paramv[MAX_sectionVAL_LEN] = {0};
-
-		int _kv=0, _klen=0, _vlen=0;
-		int i = 0;
-
-		int is_section=0;
-		int section_len=0;
-		//int _val_len=0;
-
-		for (i=0; i<buf_len; ++i)
-		{
-			if (buf[i] == ' ')
-				continue;
-
-			if (buf[i] == '[')
-			{
-				is_section = 1;
-				in_section = 0;
-				
-				memset(section,0,MAX_KEY_LEN);
-				continue;
-			}
-
-			if(is_section == 1 && buf[i] != ']')
-			{
-				section[section_len++] = buf[i];
-				continue;
-			}
-      else if (buf[i] == ']')
-      {      	
-      	memcpy(tmpCHTFS.LINEname,section,section_len);      	
-      	tmpCHTFS.is_section = 1;
-      	tmpCHTFS.len = section_len;
-      	tmpCHTFS.select =0;
-      	
-      	dmaCopy(&tmpCHTFS,&((FM_CHT_LINE*)pCHTbuffer)[Line], sizeof(FM_CHT_LINE));
-      	
-      	Line++;
-      	//if(Line==10)return;
-        is_section = 0;
-        in_section = 1;
-        //_val_len = 0;
-        break;
-      }
-					
-			if(in_section ==1)
-			{								
-        // scan param key name
-        if (_kv == 0 && buf[i] != '=')
-        {
-            if (_klen >= MAX_KEY_LEN)
-                break;
-            _paramk[_klen++] = buf[i];
-            continue;
+static int drawOptions(FIL *file, unsigned total, unsigned at, unsigned top)
+{
+    char number[20];
+    Clear(160, 3, 80, 15, gl_color_chtBG, 1);
+    sprintf(number, "[%03u/%03u]", at+1, total);
+    DrawHZText12(number, 0, 161, 3, gl_color_text, 1);
+    for (unsigned i = top; i < total && i < top + PAGE_ROWS; ++i) {
+        char *name = rowLabel(file, i);
+        if (!name) return 0;
+        unsigned y = 20 + (i-top)*14;
+        u16 color = i == at ? gl_color_selected : gl_color_text;
+        if (rows[i].is_section) {
+            Clear(18, y+4, 4, 4, gl_color_text, 1);
+            DrawHZText12(name, 30, 28, y, color, 1);
+        } else {
+            Draw_select_icon(28, y, rows[i].select);
+            DrawHZText12(name, 30, 43, y, color, 1);
         }
-        else if (buf[i] == '=')
-        {
-      		//DEBUG_printf(":%s ",_paramk);
-      		memcpy(tmpCHTFS.LINEname,_paramk,_klen);      		
-      		tmpCHTFS.is_section = 0; 
-      		
-      		tmpCHTFS.select =0;  
-      			     		        		
-          _kv = 1;
-          continue;
+    }
+    return 1;
+}
+
+// Use absolute paths so looking up a cheat never changes the active SD folder.
+static int openCheat(const char *filename, u32 id)
+{
+    char path[112];
+    if (id == LOCAL_CHEAT) {
+        size_t len = strlen(filename);
+        if (len < 4 || len >= 100) return 0;
+        snprintf(path, sizeof path, "/CHEAT/%.*s.cht", (int)len-4, filename);
+    } else {
+        unsigned number = 0;
+        for (unsigned i = 0; i < 4; ++i) {
+            unsigned digit = (id >> (i * 8)) & 255;
+            if (digit < '0' || digit > '9') return 0;
+            number = number * 10 + digit - '0';
         }
-        else{
-		      /*
-		      // scan param key value
-		      if (_vlen >= MAX_VAL_LEN || buf[i] == '#')
-		                break;
-		                
-		      _paramv[_vlen++] = buf[i];
-		      */
-	    	}
-      }
-            
-		}	
-		if(_kv ==1)
-		{	
-			tmpCHTFS.len = _vlen;
-			//memcpy(tmpCHTFS.KEY_val,_paramv,_vlen);    
-			dmaCopy(&tmpCHTFS,&((FM_CHT_LINE*)pCHTbuffer)[Line], sizeof(FM_CHT_LINE));
-			Line++;
-		}
-  }
-	return Line;
+        unsigned folder = number < 2800 ? (number / 200) * 200 : 2800;
+        snprintf(path, sizeof path, "/CHEAT/Eng/%04u/%04u.cht", folder, number);
+    }
+    return f_open(&gfile, path, FA_READ) == FR_OK;
 }
-//------------------------------------------------------------------
-void Show_KEY_val(u32 total,u32 Select,u32 showoffset)
-{
-	u32 need_show;	
-	u32 line;
-	//char buffer_temp[128]={0};
-	
-	char msg[256];
-	
-	u32 X_offset=15;
-	u32 Y_offset=20;
-	u32 line_x = 14;
-	//u32 str_len;
-	u16 name_color;
-	
-	if(total<10)
-		need_show = total;
-	else
-		need_show = 10;
-		
-	for(line=0;line<need_show;line++)
-	{
-		if(line== Select)
-			name_color = gl_color_selected;
-		else
-			name_color = gl_color_text;
-			
-		u8 select	= ((FM_CHT_LINE*)pCHTbuffer)[showoffset+line].select;
-		
-		if( ((FM_CHT_LINE*)pCHTbuffer)[showoffset+line].is_section==1)
-		{
-			Clear(X_offset+3, Y_offset+line*line_x+4, 4, 4, gl_color_text, 1);//section flag
-			
-			sprintf(msg,"%s",((FM_CHT_LINE*)pCHTbuffer)[showoffset+line].LINEname);		
-			
-			//int res = utf8_check(((FM_CHT_LINE*)pCHTbuffer)[showoffset+line].LINEname,strlen(((FM_CHT_LINE*)pCHTbuffer)[showoffset+line].LINEname));
-			//DEBUG_printf(" %x",res);
-		
-			//DEBUG_printf(" %x %x %x %x ",((FM_CHT_LINE*)pCHTbuffer)[showoffset+line].LINEname[0],((FM_CHT_LINE*)pCHTbuffer)[showoffset+line].LINEname[1],((FM_CHT_LINE*)pCHTbuffer)[showoffset+line].LINEname[2],((FM_CHT_LINE*)pCHTbuffer)[showoffset+line].LINEname[3]);
-	
-			//if(res==1)
-			//{
-				//Utf8ToGb2312(((FM_CHT_LINE*)pCHTbuffer)[showoffset+line].LINEname,strlen(((FM_CHT_LINE*)pCHTbuffer)[showoffset+line].LINEname),buffer_temp);
-				//sprintf(msg,"%s ",buffer_temp);
-			//}
-			
-			DrawHZText12(msg,30,X_offset+13,Y_offset+line*line_x, name_color,1);					
-		}
-		else
-		{
-			VBlankIntrWait();	
-			Draw_select_icon(X_offset+13,Y_offset+line*line_x,select)	;
-				
-			sprintf(msg,"%s",((FM_CHT_LINE*)pCHTbuffer)[showoffset+line].LINEname);	
-			
-			/*int res = utf8_check(((FM_CHT_LINE*)pCHTbuffer)[showoffset+line].LINEname,strlen(((FM_CHT_LINE*)pCHTbuffer)[showoffset+line].LINEname));
-			if(res==1)
-			{
-				Utf8ToGb2312(((FM_CHT_LINE*)pCHTbuffer)[showoffset+line].LINEname,strlen(((FM_CHT_LINE*)pCHTbuffer)[showoffset+line].LINEname),buffer_temp);
-				sprintf(msg,"%s ",buffer_temp);
-			}*/
-			
-			DrawHZText12(msg,30,X_offset+15+13,Y_offset+line*line_x,name_color,1);	
-			//sprintf(msg,"%s",((FM_CHT_LINE*)pCHTbuffer)[showoffset+line].KEY_val);	
-			//DrawHZText12(msg,20,X_offset+15+13+60,Y_offset+line*line_x,name_color,1);				
-		}
-			
-	}		
-}
-//------------------------------------------------------------------
-unsigned long str2hex( char*str)
-{
-	unsigned long sum=0;
-	unsigned long i;
-	int len = strlen(str);
-	
-	if(len >8) return 0;
-	for(i=0;i<len;i++)
-	{
-		if(str[i] >= '0' && str[i] <= '9')
-			sum = sum*16 + str[i]-'0';
-		else if(str[i] >= 'a' && str[i] <= 'f')
-			sum = sum*16 + str[i]-0x57;
-		else if(str[i] >= 'A' && str[i] <= 'F')
-			sum = sum*16 + str[i]-0x37;										
-	}
-	return sum;
-}
-//------------------------------------------------------------------
-void Analyze_KEYVAL(FIL* file,u32 total)
-{
-	u32 tol,i;
-	u32 buflen;
-	//u32 entry;
-	//u32 address;
-	u32 address_len;
-	u32 val_len;
-	char address_buf[8];
-	char val_buf[3];
-	u32 is_val;
-	u32 is_address;
-	u32 address_add;
-	//char BUF_val[256];
-	
-	//DEBUG_printf("total %x  ",total);
-	gl_cheat_count=0;
-		
-	if(total)
-	{		
-	}
-	for(tol=0;tol<total;tol++)
-	{
-		
-		if( ((FM_CHT_LINE*)pCHTbuffer)[tol].select == 1)
-		{						
-			u32 current_select = tol-1;
-			while(((FM_CHT_LINE*)pCHTbuffer)[current_select].is_section != 1)						
-			{
-				current_select--;
-			}
-			//DEBUG_printf("section %s  ", ((FM_CHT_LINE*)pCHTbuffer)[current_select].LINEname);										
-			buflen= Get_CHT_val(&gfile,((FM_CHT_LINE*)pCHTbuffer)[current_select].LINEname,((FM_CHT_LINE*)pCHTbuffer)[tol].LINEname);
-																																				
-			address_len=0;
-			is_val = 0;
-			is_address = 1;
-			address_add = 0;
-			memset(address_buf,0x00,8);
-			for(i=0;i<buflen;i++)
-			{
-	      if (_paramv[i] == ' '){
-	          continue;
-				}
-				else if (_paramv[i] == ','){						
-					if(is_address==1)	//first ','
-					{					
-						is_address = 0;											 
-					}
-					else{	//next ','
-						//DEBUG_printf(",0x%x =%x", str2hex(address_buf)+address_add,str2hex(val_buf));
-						ST_entry cheat = { str2hex(address_buf)+address_add,str2hex(val_buf) };
-						pCHEAT[gl_cheat_count++] = cheat;
-		
-						address_add++;
-					}
-					val_len=0;
-					memset(val_buf,0x00,3);	
-					is_val = 1;
-					continue;
-				}
-				else if(_paramv[i] == ';'){
-					ST_entry cheat = { str2hex(address_buf)+address_add,str2hex(val_buf) };
-					pCHEAT[gl_cheat_count++] = cheat;	
-					
-					
-					is_val = 0;
-					is_address = 1;
-					address_add=0;
-					memset(address_buf,0x00,8);
-					address_len=0;				
-					continue;
-				}
-				
-				if(is_val){
-					val_buf[val_len++] = _paramv[i];
-				}
-				else{
-					address_buf[address_len++] = _paramv[i];
-				}							
-			}
-			ST_entry cheat = { str2hex(address_buf)+address_add,str2hex(val_buf) };
-			pCHEAT[gl_cheat_count++] = cheat;
-						
-		}
-	}
-}
-//------------------------------------------------------------------
-u32 Check_count(u32 all_count)
-{
-	u32 count=0;
-	u32 Line;
-	for(Line=0;Line<all_count;Line++)
-	{
-		if(strcmp( ((FM_CHT_LINE*)pCHTbuffer)[Line].LINEname,"GameInfo")==0)
-			break;
-			
-		count++;	
-		//if(count>512)
-			//break;
-	}
-	return count;
-}
-//------------------------------------------------------------------
-unsigned char HexToChar(unsigned char bChar)  
-{  
-    if((bChar>=0x30)&&(bChar<=0x39))  
-    {  
-        bChar -= 0x30;  
-    }  
-    else if((bChar>=0x41)&&(bChar<=0x46)) // Capital  
-    {  
-        bChar -= 0x37;  
-    }  
-    else if((bChar>=0x61)&&(bChar<=0x66)) //littlecase  
-    {  
-        bChar -= 0x57;  
-    }  
-    else   
-    {  
-        bChar = 0xff;  
-    }  
-    return bChar;  
-}  
-//------------------------------------------------------------------
-u32 Change2cht_folder(u32 chtname)
-{
-	TCHAR chtnamebuf[100];
-	u32 res;
-	TCHAR* folder_name;
-	TCHAR currentpath[256];
-	memset(currentpath,00,256);
-	
-	memset(chtnamebuf,0x00,100);
-	sprintf(chtnamebuf,"%d%d%d%d",HexToChar(((u8*)&chtname)[0]),HexToChar(((u8*)&chtname)[1]),HexToChar(((u8*)&chtname)[2]),HexToChar(  ((u8*)&chtname)[3] )  );
-	u32 num=atoi(chtnamebuf);
-	//DEBUG_printf("num =%d", num);					
-	if(num < 200){
-		folder_name = (TCHAR*)"0000";
-	}
-	else if(num < 400){
-		folder_name = (TCHAR*)"0200";
-	}
-	else if(num < 600){
-		folder_name = (TCHAR*)"0400";
-	}			
-	else if(num < 800){
-		folder_name = (TCHAR*)"0600";
-	}
-	else if(num < 1000){
-		folder_name = (TCHAR*)"0800";
-	}
-	else if(num < 1200){
-		folder_name = (TCHAR*)"1000";
-	}			
-	else if(num < 1400){
-		folder_name = (TCHAR*)"1200";
-	}	
-	else if(num < 1600){
-		folder_name = (TCHAR*)"1400";
-	}
-	else if(num < 1800){
-		folder_name = (TCHAR*)"1600";
-	}			
-	else if(num < 2000){
-		folder_name = (TCHAR*)"1800";
-	}				
-	else if(num < 2200){
-		folder_name = (TCHAR*)"2000";
-	}
-	else if(num < 2400){
-		folder_name = (TCHAR*)"2200";
-	}			
-	else if(num < 2600){
-		folder_name = (TCHAR*)"2400";
-	}	
-	else if(num < 2800){
-		folder_name = (TCHAR*)"2600";
-	}				
-	else {
-		folder_name = (TCHAR*)"2800";
-	}						
-	
-	
-		sprintf(currentpath,"/CHEAT/Eng/%s",folder_name);
-	res=f_chdir(currentpath);		
-	return res;
-}
-//------------------------------------------------------------------
+
 u32 Check_cheat_file(TCHAR *gamefilename)
 {
-	u32 res;
-	UINT ret;
-	TCHAR chtnamebuf[100];	
-	u32 filesize;
-	u32 GAMEID=0;
-	u32 i;
-
-	res = f_open(&gfile, gamefilename, FA_READ);
-	if(res == FR_OK)
-	{
-		f_lseek(&gfile, 0xAC);
-		f_read(&gfile, &GAMEID, 4, (UINT *)&ret);
-		f_close(&gfile);
-		if(GAMEID==0) return 0;
-	}
-	
-	memcpy(chtnamebuf,gamefilename,100);
-	u32 len=strlen(chtnamebuf);
-	chtnamebuf[len-3] = 'c';
-	chtnamebuf[len-2] = 'h';
-	chtnamebuf[len-1] = 't';	
-	
-	res=f_chdir("/CHEAT");
-	if(res != FR_OK){
-		return 0;
-	}
-	
-	res = f_open(&gfile,chtnamebuf, FA_OPEN_EXISTING);	
-	//f_chdir(currentpath);
-	if(res == FR_OK)//have a cht file
-	{
-		f_close(&gfile);
-		return 0x0000FFFF;
-	}					
-	else
-	{			
-		res = f_open(&gfile,"GameID2cht.bin", FA_READ);
-		u32* tempbuff = (u32*)(pReadCache);
-		if(res == FR_OK)//have a file
-		{
-			filesize = f_size(&gfile);
-			if(filesize > 0x10000) filesize=0x10000;
-			f_lseek(&gfile, 0x0);
-			f_read(&gfile, tempbuff, filesize, &ret);//pReadCache max 0x20000 Byte
-
-			for(i=0;i<filesize/4;i+=2)
-			{
-				
-				if(tempbuff[i]== GAMEID)
-				{
-					f_close(&gfile); 
-					
-					u32 chtname= ((u32*)tempbuff)[i+1];
-
-					res=Change2cht_folder(chtname);
-					if(res!=0)return 0;
-					memset(chtnamebuf,0x00,100);
-					sprintf(chtnamebuf,"%d%d%d%d.cht",HexToChar(((u8*)&chtname)[0]),HexToChar(((u8*)&chtname)[1]),HexToChar(((u8*)&chtname)[2]),HexToChar(  ((u8*)&chtname)[3] )  );			
-					res = f_open(&gfile,chtnamebuf, FA_OPEN_EXISTING);	
-
-					if(res == FR_OK)//have a cht file
-					{					
-						f_close(&gfile);							
-						return chtname;
-					}
-					else{
-						return 0;
-					}
-				}
-			}			
-		}
-		return 0;
-	}	
+    if (openCheat(gamefilename, LOCAL_CHEAT)) {
+        f_close(&gfile);
+        return LOCAL_CHEAT;
+    }
+    u32 gameId;
+    UINT got;
+    if (f_open(&gfile, gamefilename, FA_READ) != FR_OK) return 0;
+    int ok = f_lseek(&gfile, 0xac) == FR_OK &&
+        f_read(&gfile, &gameId, sizeof gameId, &got) == FR_OK && got == sizeof gameId;
+    f_close(&gfile);
+    if (!ok || !gameId || f_open(&gfile, "/CHEAT/GameID2cht.bin", FA_READ) != FR_OK)
+        return 0;
+    UINT bytes = f_size(&gfile) > 0x10000 ? 0x10000 : (UINT)f_size(&gfile);
+    ok = f_read(&gfile, pReadCache, bytes, &got) == FR_OK && got == bytes;
+    f_close(&gfile);
+    if (!ok) return 0;
+    for (unsigned pos = 0; pos + 8 <= bytes; pos += 8) {
+        u32 pair[2];
+        memcpy(pair, pReadCache + pos, sizeof pair);
+        if (pair[0] == gameId && pair[1] != LOCAL_CHEAT && openCheat(gamefilename, pair[1])) {
+            f_close(&gfile);
+            return pair[1];
+        }
+    }
+    return 0;
 }
-//---------------------------------------------------------------------------------
-void Show_num(u32 totalcount,u32 select)
+
+void Open_cht_file(TCHAR *gamefilename, u32 havecht)
 {
-	char msg[20];
-	Clear(186, 3, 7*6, 15, gl_color_chtBG, 1);
-	sprintf(msg,"[%03lu/%03lu]",select,totalcount);
+    gl_cheat_count = 0;
+    if (!openCheat(gamefilename, havecht)) {
+        bzNotice("Cannot open cheat file", "Check /CHEAT on the microSD");
+        return;
+    }
+    char title[MAX_KEY_LEN];
+    unsigned total;
+    if (!readMenu(&gfile, title, &total)) {
+        f_close(&gfile);
+        bzNotice("Cheats not loaded", "Invalid or oversized cheat file");
+        return;
+    }
+    unsigned at = moveOption(0, total, 0);
+    if (at == total) {
+        f_close(&gfile);
+        bzNotice("Cheats not loaded", "No selectable codes");
+        return;
+    }
 
-	DrawHZText12(msg,0,182,3, gl_color_text,1);
-}
-//------------------------------------------------------------------
-void Open_cht_file(TCHAR *gamefilename,u32 havecht)
-{
-	u32 res;
-	char msg[128];
-	TCHAR chtnamebuf[100];	
-
-	char buffer[127]={0};
-		
-	if(havecht == 0x0000FFFF)
-	{
-		res=f_chdir("/CHEAT");
-		if(res != FR_OK){
-			return;
-		}	
-		memcpy(chtnamebuf,gamefilename,100);	
-		u32 len=strlen(chtnamebuf);
-		chtnamebuf[len-3] = 'c';
-		chtnamebuf[len-2] = 'h';
-		chtnamebuf[len-1] = 't';			
-	}
-	else
-	{
-		Change2cht_folder(havecht);
-		u8* chtmode;
-		chtmode = (u8*)&havecht;
-		sprintf(chtnamebuf,"%d%d%d%d.cht",HexToChar(chtmode[0]),HexToChar(chtmode[1]),HexToChar(chtmode[2]),HexToChar(chtmode[3]));
-	}	
-	res = f_open(&gfile,chtnamebuf, FA_READ);	
-
-	if(res == FR_OK)//have a cht file
-	{		
-		Clear(0, 0, 240, 160, gl_color_chtBG, 1);
-		Clear(0, 18, 240, 1, gl_color_selected, 1);
-
-		Get_KEY_val(&gfile,"GameInfo","Name",buffer);
-		sprintf(msg,"%s ",buffer);
-		
-		DrawHZText12(msg,30,2,4, gl_color_text,1);
-		
-		u32 all_count = Get_all_Section_val(&gfile);
-		u32 Select = 1;
-		u32 showoffset = 0;
-		u32 re_show = 2;
-			
-		if(all_count)
-		{
-			all_count = Check_count(all_count);//cut from "GameInfo"
-			setRepeat(15,1);		
-			while(1)//3
-			{
-				VBlankIntrWait();
-				VBlankIntrWait();	
-				if(re_show)
-				{
-					if(re_show>1)
-					{
-						Clear(0, 19, 240, 160-19, gl_color_chtBG, 1);
-					}
-					Show_KEY_val(all_count,Select,showoffset);
-					Show_num(all_count,Select+showoffset+1);
-					re_show = 0;
-				}								
-				scanKeys();
-				u16 keysdown  = keysDown();
-				u16 keysup = keysUp();
-				u16 keysrepeat = keysDownRepeat();	
-								
-				if (keysrepeat & KEY_DOWN) {
-					if (Select + showoffset+1 < (all_count )) {
-		        if ( Select > 8 ){
-		          if ( Select == 9 ) {
-		            showoffset++;
-          			if( ((FM_CHT_LINE*)pCHTbuffer)[showoffset+Select].is_section==1){
-          				showoffset++;
-          			}		            
-		            re_show=2;
-		          }
-		        }else{
-		          Select++;
-		          re_show=1;
-		          if( ((FM_CHT_LINE*)pCHTbuffer)[showoffset+Select].is_section==1){
-		          	Select++;
-				        if ( Select > 9 ){
-				        		Select--;
-				            showoffset++;
-
-				            
-				            re_show=2;
-				        }
-		          }		          
-		        }
-
-					}
-					
-				}
-				else if(keysrepeat & KEY_UP)
-				{
-					if (Select ) {
-						Select--;
-  					if((showoffset==0)&& (Select==0)){
-  						if( ((FM_CHT_LINE*)pCHTbuffer)[Select].is_section==1){
-  							Select=1;
-  						}
-  					}	
-  					
-						if( ((FM_CHT_LINE*)pCHTbuffer)[showoffset+Select].is_section==1){
-							if(Select)
-	          		Select--;
-	          }						
-						re_show=1;
-					}else{
-						if (showoffset){
-							showoffset--;
-    					if(showoffset==0){
-    						if( ((FM_CHT_LINE*)pCHTbuffer)[0].is_section==1){
-    							Select=1;
-    						}
-    					}						
-							
-        			if( ((FM_CHT_LINE*)pCHTbuffer)[showoffset+Select].is_section==1){
-        				if(showoffset){
-        					showoffset--;
-        					if(showoffset==0){
-        						if( ((FM_CHT_LINE*)pCHTbuffer)[0].is_section==1){
-        							Select=1;
-        						}
-        					}
-        				}
-        			}	
-							re_show=2;
-						}
-					}
-				}
-				else if(keysrepeat & KEY_LEFT)
-				{
-			    if ( showoffset )
-			    {
-			      if ( showoffset > 9 )
-			        showoffset -= 10;
-			      else
-			        showoffset = 0;
-
-						if( ((FM_CHT_LINE*)pCHTbuffer)[showoffset+Select].is_section==1){
-							Select--;
-						}
-			      re_show=2;
-			    }
-			    else{
-			    	if(Select>1){
-			    		Select=1;
-			    		re_show=1;
-			   	 	}
-			    }
-				}
-				else if(keysrepeat & KEY_RIGHT)
-				{
-		      if ( showoffset + 10 < all_count )
-		      {
-		        if ( showoffset + 20 <= all_count )
-		          showoffset += 10;
-		        else
-		          showoffset = all_count - 10;
-		          
-						if( ((FM_CHT_LINE*)pCHTbuffer)[showoffset+Select].is_section==1){
-							showoffset--;
-						}
-						re_show=2;
-		      }
-				}
-				else if(keysdown & KEY_A)
-				{
-					if(((FM_CHT_LINE*)pCHTbuffer)[showoffset+Select].is_section != 1)
-					{
-						u32 current_select = showoffset+Select-1;
-						while(((FM_CHT_LINE*)pCHTbuffer)[current_select].is_section != 1)						
-						{
-							((FM_CHT_LINE*)pCHTbuffer)[current_select--].select = 0;
-						}
-						current_select = showoffset+Select+1;
-						while(((FM_CHT_LINE*)pCHTbuffer)[current_select].is_section != 1)						
-						{
-							((FM_CHT_LINE*)pCHTbuffer)[current_select++].select = 0;
-						}		
-						
-						u8 select	= ((FM_CHT_LINE*)pCHTbuffer)[showoffset+Select].select;
-						((FM_CHT_LINE*)pCHTbuffer)[showoffset+Select].select = !select;
-					
-						re_show=1;
-					}
-				}
-				else if(keysup & KEY_B)
-				{
-					Analyze_KEYVAL(&gfile,all_count);
-					break;
-				}		
-			}
-		}
-	}					
-	f_close(&gfile);	
+    Clear(0, 0, 240, 160, gl_color_chtBG, 1);
+    Clear(0, 18, 240, 1, gl_color_selected, 1);
+    DrawHZText12(title, 25, 2, 4, gl_color_text, 1);
+    unsigned top = 0;
+    int redraw = 1;
+    for (;;) {
+        VBlankIntrWait();
+        if (redraw) {
+            unsigned old = top;
+            if (at < top) top = at;
+            if (at >= top + PAGE_ROWS) top = at - PAGE_ROWS + 1;
+            if (old != top) Clear(0, 19, 240, 141, gl_color_chtBG, 1);
+            if (!drawOptions(&gfile, total, at, top)) {
+                f_close(&gfile);
+                bzNotice("Cheats not loaded", "Cannot read cheat file");
+                return;
+            }
+            redraw = 0;
+        }
+        scanKeys();
+        u16 down = keysDown(), up = keysUp(), repeat = keysDownRepeat();
+        if (up & KEY_B) break;
+        if (down & KEY_A) {
+            toggleOption(at, total);
+            redraw = 1;
+        } else {
+            int delta = (repeat & KEY_DOWN) ? 1 : (repeat & KEY_UP) ? -1 :
+                (repeat & KEY_LEFT) ? -PAGE_ROWS : (repeat & KEY_RIGHT) ? PAGE_ROWS : 0;
+            if (delta) {
+                at = moveOption(at, total, delta);
+                redraw = 1;
+            }
+        }
+    }
+    int ok = loadSelected(&gfile, total);
+    f_close(&gfile);
+    if (!ok) bzNotice("Cheats not loaded", "Invalid codes or selection too big");
 }

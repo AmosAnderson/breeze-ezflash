@@ -1,8 +1,8 @@
-# Breeze 0.6.2 / T6.2
+# Breeze 0.7 / T7
 
-Open Breeze-T6.2.gba in mGBA. This is a sample library with simulated
+Open Breeze-T7.gba in mGBA. This is a sample library with simulated
 cartridge actions. Preferences reset when the preview restarts. The actual
-kernel update and its usage guide are in release/Breeze-0.6.2-T6.2.
+kernel update and its usage guide are in release/Breeze-0.7-T7.
 
 From the repository root with Python 3.12 and Pillow installed, run
 
@@ -15,6 +15,7 @@ From the repository root with Python 3.12 and Pillow installed, run
     python preview/test_save.py
     python preview/build.py nor-test
     python preview/test_nor.py
+    python preview/test_cheat.py
     python preview/package.py
 
 The local dependencies in ../Air-tools are xPack ARM GCC 10.3.1-2.3,
@@ -29,7 +30,7 @@ the shared UI with in-memory settings, a sample game list and simulated
 game actions. Select shows a sample image based on the Breeze splash.
 
 The accent test compares all pixels across ten screens in each theme.
-It also captures Accents-T6.2.png from mGBA. The columns show Lagoon,
+It also captures Accents-T7.png from mGBA. The columns show Lagoon,
 Mint and Sunrise from left to right. The header strips and paired
 highlight colors come from theme.py. The splash appears before settings
 load from the SD card and keeps the original Lagoon colors.

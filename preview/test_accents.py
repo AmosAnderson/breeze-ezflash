@@ -4,7 +4,7 @@ from PIL import Image
 import mgba
 from mgba import press
 
-rom = bytearray(Path('preview/Breeze-T6.2.gba').read_bytes())
+rom = bytearray(Path('preview/Breeze-T7.gba').read_bytes())
 # Pinned GBA colors verify compatibility with the original three preferences.
 lagoon, mint, sunrise = 12+29*32+27*1024, 18+30*32+15*1024, 31+24*32+9*1024
 colors = [('Lagoon', lagoon, 2+13*32+16*1024),
@@ -94,4 +94,4 @@ for index,(label,accent,focus) in enumerate(colors):
     print(label, len(baseline), 'screens OK')
 
 mgba.dll.retro_deinit()
-gallery.resize((gallery.width*2,gallery.height*2), Image.Resampling.NEAREST).save('preview/Accents-T6.2.png')
+gallery.resize((gallery.width*2,gallery.height*2), Image.Resampling.NEAREST).save('preview/Accents-T7.png')

@@ -19,7 +19,7 @@ void __wrap_rtc_enable(void) {}
 void __wrap_rtc_disenable(void) {}
 static u8 clockData[7] = {0x26,0x12,0x26,6,0x12,0x45,0x00};
 int __wrap_rtc_get(u8 *data) { memcpy(data,clockData,7); return 0; }
-void __wrap_rtc_set(u8 *data) { memcpy(clockData,data,7); }
+void __wrap_rtc_set(u8 *data) { for(int i=0;i<7;i++)clockData[i]=_BCD(data[i]); }
 // This preview has no filesystem. Use a half-size Breeze splash as sample art.
 // art_test.c separately runs the unwrapped loader on a FAT16 image.
 u32 __wrap_Load_Thumbnail(char *name) {

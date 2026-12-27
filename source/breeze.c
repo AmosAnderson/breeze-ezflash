@@ -402,8 +402,12 @@ static int jump(const char *key,int *page) {
     size_t n=s-key?s-key:1;
     memcpy(currentpath,key,n);currentpath[n]=0;
     refresh();
-    for(unsigned i=0;i<folder_total+game_total_SD;i++)if(!strcmp(item(SD_list,i),s+1)){
-        sdpos=i;*page=SD_list;return 1;
+    // If refresh fell back to /, a same-named file there is not this favorite.
+    if(strlen(currentpath)==n && !memcmp(currentpath,key,n)) {
+        for(unsigned i=folder_total;i<folder_total+game_total_SD;i++) {
+            if(strcmp(item(SD_list,i),s+1))continue;
+            sdpos=i;*page=SD_list;return 1;
+        }
     }
     strcpy(currentpath,old);refresh();return 0;
 }
@@ -432,7 +436,7 @@ static void quick(int *page,unsigned idx,int count) {
     int game=count && (*page==NOR_list || idx>=folder_total) &&
         Check_file_type((char*)item(*page,idx))!=255;
     char key[MAXPATH]={0};
-    if(game)full(key,*page,idx);
+    if(game)game=full(key,*page,idx);
     const char *choices[]={"Favorites","Recently played",
         favorite(key)>=0?"Remove favorite":"Add favorite","Restore save","NOR storage","Breeze settings","About Breeze"};
     int row=list("LIBRARY",choices,7,0);
