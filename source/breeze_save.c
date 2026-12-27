@@ -13,8 +13,18 @@ extern u16 gl_auto_save_sel, SAV_info_buffer[];
 
 static int valid(const char *s) {
     size_t n=strnlen(s,102);
-    return n>4 && n<=100 && !strpbrk(s,"/:") &&
-        (!strcasecmp(s+n-4,".sav") || !strcasecmp(s+n-4,".esv"));
+    if(n<=4 || n>100 || (strcasecmp(s+n-4,".sav") && strcasecmp(s+n-4,".esv"))) return 0;
+    // FatFs treats controls as terminators. A CP936 trail byte can be a backslash.
+    for(size_t i=0;i<n-4;i++) {
+        unsigned c=(u8)s[i];
+        if(c>=0x81 && c<=0xfe) {
+            if(++i>=n-4) return 0;
+            c=(c<<8)|(u8)s[i];
+        }
+        if(c>=128) c=ff_oem2uni(c,FF_CODE_PAGE);
+        if(c<32 || (c<128 && strchr("/\\:*?\"<>|\x7f",c))) return 0;
+    }
+    return 1;
 }
 int bzSaveName(char *s,const char *game) {
     size_t n=strnlen(game,100);
@@ -79,6 +89,22 @@ static void paths(char p[][132],const char *s) {
     for(int i=1;i<=3;i++) sprintf(p[i],ARCHIVE "/%d/%s",i,s);
     sprintf(p[4],ARCHIVE "/New/%s",s);
 }
+// A first write can leave a partial file with no committed save to fall back to.
+// Keep it for inspection without installing it or replacing another interruption.
+static int keepInterrupted(const char *stage,const char *s) {
+    FILINFO info;
+    FRESULT r=f_stat(stage,&info);
+    if(r!=FR_OK) return r==FR_NO_FILE || r==FR_NO_PATH;
+    if((info.fattrib&AM_DIR) || !directory(ARCHIVE "/Interrupted")) return 0;
+    char dst[132];
+    for(unsigned i=0;i<1000;i++) {
+        if(i) sprintf(dst,ARCHIVE "/Interrupted/%s.%u",s,i);
+        else sprintf(dst,ARCHIVE "/Interrupted/%s",s);
+        FRESULT moved=f_rename(stage,dst);
+        if(moved!=FR_EXIST) return moved==FR_OK;
+    }
+    return 0;
+}
 int bzRecover(const char *s) {
     if(!valid(s)) return 0;
     char p[5][132];
@@ -87,8 +113,8 @@ int bzRecover(const char *s) {
     if(live) return live==1;
     // After an interrupted rename, prefer the last committed copy.
     int old=exists(p[1]);
-    if(old) return old==1 && sizeOK(length(p[1])) && f_rename(p[1],p[0])==FR_OK;
-    return exists(p[4])==0;
+    if(old<0 || !keepInterrupted(p[4],s)) return 0;
+    return !old || (sizeOK(length(p[1])) && f_rename(p[1],p[0])==FR_OK);
 }
 static int commit(const char *s,u32 n,int creating) {
     if(!valid(s) || !sizeOK(n) || !setup()) return 0;
@@ -107,7 +133,7 @@ static int commit(const char *s,u32 n,int creating) {
         while(j<n && pReadCache[j]==pReadCache[0]) ++j;
         if(!blank && j==n && (pReadCache[0]==0 || pReadCache[0]==255)) return 0;
     }
-    if(!removeOld(p[4])) return 0;
+    if(live ? !removeOld(p[4]) : !keepInterrupted(p[4],s)) return 0;
     FIL f;
     if(f_open(&f,p[4],FA_CREATE_NEW|FA_WRITE)!=FR_OK) return 0;
     int ok=1;
@@ -116,7 +142,13 @@ static int commit(const char *s,u32 n,int creating) {
         ok=f_write(&f,pReadCache+i,want,&done)==FR_OK && done==want;
     }
     if(ok) ok=f_sync(&f)==FR_OK;
-    if(f_close(&f)!=FR_OK || !ok || !transfer(p[4],n,COMPARE_BYTES,NULL)) return 0;
+    if(f_close(&f)!=FR_OK) return 0;
+    if(!ok) {
+        // Free a known partial blank on a full card. Other failures may hold progress.
+        if(creating) f_unlink(p[4]);
+        return 0;
+    }
+    if(!transfer(p[4],n,COMPARE_BYTES,NULL)) return 0;
     if(live && (!removeOld(p[3]) || !moveIfPresent(p[2],p[3]) ||
         !moveIfPresent(p[1],p[2]) || f_rename(p[0],p[1])!=FR_OK)) return 0;
     if(f_rename(p[4],p[0])==FR_OK) return 1;

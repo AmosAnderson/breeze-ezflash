@@ -282,74 +282,6 @@ void init_FAT_table(void)
 	FAT_table_buffer[2] = 0xFFFFFFFF;
 }
 //---------------------------------------------------------------------------------
-u32 Check_game_RTS_FAT(TCHAR *filename,u32 game_save_rts)
-{
-	u32 res;
-	//u32 ret;
-	FIL file;
-	u32 *FAT_table_P;
-	u32 getcluster;
-	u32 getcluster_old;
-	u32 cluster_num = 0;
-	u32 lastest_cluster;
-
-	res = f_open(&file, filename, FA_READ);
-
-	if(res != FR_OK)
-			return 0xffffffff;
-
-
-	#ifdef DEBUG
-		//DEBUG_printf("first clust %x;  sec=%x ",(&file)->obj.sclust,	ClustToSect(&EZcardFs,(&file)->obj.sclust)	);
-		//DEBUG_printf("fs->fs_type %x",(&EZcardFs)->fs_type);
-	#endif
-	if((&EZcardFs)->fs_type == FS_FAT16)
-	{
-		lastest_cluster = 0xFFF8;
-	}
-	else{
-		lastest_cluster = 0xFFFFFF7;
-	}
-	getcluster =  (&file)->obj.sclust;
-
-	if(game_save_rts == 1)
-	{
-		FAT_table_P = FAT_table_buffer;
-	}
-	else
-	{
-		FAT_table_P = FAT_table_buffer+ FAT_table_RTS_offset/4;
-	}	
-
-
-	*FAT_table_P = 0x00000000;
-	FAT_table_P++;
-	*FAT_table_P = (ClustToSect(&EZcardFs,getcluster));
-	FAT_table_P++;
-
-	getcluster_old = getcluster;
-	do {
-		getcluster =  Get_NextCluster(&(&file)->obj,getcluster);
-        if(getcluster<2 || cluster_num>=EZcardFs.n_fatent || FAT_table_P>=FAT_table_buffer+0x1f0/4-1){f_close(&file);return 0xffffffff;}
-		cluster_num++;
-		if(getcluster != (getcluster_old+1)) {
-			#ifdef DEBUG
-				//DEBUG_printf("getcluster = %x",getcluster);
-			#endif
-			*FAT_table_P = (cluster_num * (&EZcardFs)->csize);//sector_per_cluster
-			FAT_table_P++;
-			*FAT_table_P = (ClustToSect(&EZcardFs,getcluster));//getcluster;
-			FAT_table_P++;
-		}
-		getcluster_old = getcluster;
-	} while(getcluster < lastest_cluster);
-	*--FAT_table_P = 0x0;
-	*--FAT_table_P = 0xffffffff;
-
-	f_close(&file);
-	return 0;
-}
-//---------------------------------------------------------------------------------
 
 u8 Check_saveMODE(u8 gamecode[])
 {
@@ -472,7 +404,7 @@ u32 IWRAM_CODE LoadEMU2NOR(TCHAR *filename, u32 NORaddress,u32 is_EMU)
 	else 
 		return 1;
 		
-	if (!filesize || filesize > 0x4000000 || strlen(filename) >= sizeof tmpNorFS.filename) {
+	if (!filesize || f_size(&gfile) > 0x4000000 || strlen(filename) >= sizeof tmpNorFS.filename) {
         f_close(&gfile);
         return 1;
     }
@@ -1032,7 +964,7 @@ u8 NOR_list_MENU(u32 show_offset,	u32 file_select)
 static void Show_NOR_error(u32 result)
 {
     Clear(0,140,240,20,gl_color_cheat_black,1);
-    DrawHZText12(result == 3 ? (char*)nor_error : result==4 ? "Verify failed" : "NOR or SD error",0,4,144,gl_color_text,1);
+    DrawHZText12(result == 3 ? (char*)nor_error : result==4 ? "Verify failed" : result==5 ? "Add-on won't fit" : "NOR or SD error",0,4,144,gl_color_text,1);
     DrawHZText12("B: Back",0,190,144,gl_color_text,1);
     wait_btn();
 }
@@ -1183,7 +1115,6 @@ re_show_menu:
 	DrawHZText12(gl_Loading,0,(240-strlen(gl_Loading)*6)/2,74, gl_color_text,1);
 
 	u32 gamefilesize=0;
-	UINT ret;
 	init_FAT_table();
 	if(f_chdir(currentpath)!=FR_OK ||
 	   (!is_EMU && !readGameHeader(pfilename,GAMECODE,&gamefilesize))) {
@@ -1211,20 +1142,14 @@ re_show_menu:
 	else {	//gba file
 		if(old_Save_num != Save_num){
 			error_num = Make_mde_file(pfilename,Save_num);
-			if(error_num == 2){
+			if(error_num){
 				Show_error_num(error_num);
 				return 0;
 			}
 		}
 		
-		f_chdir(currentpath);//return to game folder
-		res = Check_game_RTS_FAT(pfilename,1);//game FAT
-		if(res == 0xffffffff){
-			error_num = 1;
-			Show_error_num(error_num);
-			return 0;
-		}
-		//DEBUG_printf(" 03");
+		// Installation reads the ROM through FatFs. The launch table is built at boot.
+		if(f_chdir(currentpath)!=FR_OK){Show_NOR_error(1);return 0;}
   	switch(MENU_line){
 	    case 0://WRITE TO NOR CLEAN    	   	
 	    	f_chdir(currentpath);//return to game folder
@@ -1249,19 +1174,7 @@ re_show_menu:
 				gl_cheat_on = Read_SET_info(address_v_cheat);
 														
 				f_chdir(currentpath);//return to game folder	
-				u32 needpatch = 0;
-				if((gl_reset_on==1) || (gl_cheat_on==1))		    	
-	    	{      				
-					//get the location of the patch
-					res = f_open(&gfile,pfilename, FA_READ);	
-					if(res==FR_OK){
-						f_lseek(&gfile, (gamefilesize-1)&0xFFFE0000);
-						f_read(&gfile, pReadCache, 0x20000, &ret);
-						f_close(&gfile);
-						SetTrimSize(pReadCache,gamefilesize,0x20000,0x1,SAVEMODE);
-					}
-					needpatch = 1;
-				}
+				u32 needpatch = gl_reset_on==1 || gl_cheat_on==1;
 				res = Loadfile2NOR(pfilename, gl_norOffset,needpatch,SAVEMODE);
                 if (res && res != 2) { Show_NOR_error(res); return 0; }
 				if(res==0)

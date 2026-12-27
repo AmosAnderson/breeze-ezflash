@@ -52,13 +52,13 @@ def test(name, entries, expected, badmap=False, erased=False):
     buf=(c_char*len(rom)).from_buffer(rom)
     assert dll.retro_load_game(byref(Info(b'test.gba',addressof(buf),len(rom),None)))
     for _ in range(100):dll.retro_run()
-    assert dll.retro_get_memory_size(3)>=0x15020
-    actual=struct.unpack('<8I',string_at(dll.retro_get_memory_data(3)+0x15000,32))
+    assert dll.retro_get_memory_size(3)>=0x15024
+    actual=struct.unpack('<9I',string_at(dll.retro_get_memory_data(3)+0x15000,36))
     print(name,actual)
     assert actual[0]==0x54455354 and actual[1:4]==expected
     assert actual[5:7]==(1,0)
-
-    assert actual[7] == bool(expected[0] and any(e[1] == 64 for e in entries))
+    assert actual[7]==0, f'Patch check failed at nor_test.c line {actual[7]}'
+    assert actual[8] == bool(expected[0] and any(e[1] == 64 for e in entries))
     if entries and expected[0]:assert actual[4]==min(e[1] for e in entries)
     dll.retro_unload_game()
 

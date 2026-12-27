@@ -32,27 +32,20 @@ u32 w_cheat_on;
 
 SPatchInfo2 iPatchInfo2[EMax];
 u32 iCount2;
-extern ST_entry pCHEAT[256];
+extern ST_entry pCHEAT[];
 
 #define sizeofa(array) (sizeof(array)/sizeof(array[0]))
-extern u32 FAT_table_buffer[FAT_table_size/4]EWRAM_BSS;
+#define PATCH_WINDOW 0x20000u
+#define PATCH_RESERVE 0x2000u
+#define PATCH_LIMIT 0x2000000u
 
 u32 spend_address;
 //------------------------------------------------------------------
 void Write(u32 romaddress, const u8* buffer, u32 size)
 {
-	u32 x;
-	if(is_NORpatch)
-	{
-		if((romaddress >= windows_offset) && (romaddress < windows_offset+0x20000))
-		{
-			for(x=0;x<size/2;x++){
-				((vu16*)(pReadCache+romaddress-windows_offset))[x] = ((vu16*)buffer)[x];
-			}					
-			//DEBUG_printf("NORaddress{%x}:%x %x", romaddress,size ,((vu32*)buffer)[0]);			
-		}
-	}
-
+    u32 local = romaddress - windows_offset;
+    if (!is_NORpatch || local >= PATCH_WINDOW || size > PATCH_WINDOW - local) return;
+    memcpy(pReadCache + local, buffer, size);
 }
 //------------------------------------------------------------------
 bool IWRAM_CODE PatchDragonBallZ(u32 *Data)
@@ -164,10 +157,13 @@ bool IWRAM_CODE PatchDragonBallZ(u32 *Data)
 //------------------------------------------------------------------
 void IWRAM_CODE CheckNes(u32 *Data)
 {
+  is_Nes = 0;
   u32 jump=Data[0];
   if((jump&0xff000000)==0xea000000)
   {
 		Nes_index=(jump&0xffffff)+2;
+        // The signature and both possible pointer words must be in this page.
+        if (Nes_index + 18 >= PATCH_WINDOW / 4) return;
 		if((Data[Nes_index]&0xffffff00)==0xe28f5000&& \
 		   Data[Nes_index+1]==0xe8b503d3&&\
 		   Data[Nes_index+2]==0xe129f007&&\
@@ -199,11 +195,16 @@ bool PatchNes(u32 *Data)
       u32 patch=0xea000000|(0x3fdf5-Nes_index);
       Write(36+Nes_index*4,(u8*)&patch,sizeof(patch));
       Write(0xff800,gba_nes_patch_bin,0x340);
-      if(windows_offset == 0)
-    	  Nes_index_17_patch=Data[Nes_index+17+is_Nes-1];
+      static int marker;
+      if (windows_offset == 0) {
+          marker = 0;
+          Nes_index_17_patch = Data[Nes_index+17+is_Nes-1];
+      }
+      // The marker may live in a page before the one receiving the patch.
+      u32 local = Nes_index_17_patch - 0x08000004u - windows_offset;
+      if (local < PATCH_WINDOW && !(local & 3)) marker = Data[local/4] == 0x3032;
       Write(0xff840,(u8*)&Nes_index_17_patch,sizeof(patch));
-      u32 index2=(Nes_index_17_patch-0x08000000)/4; 
-      if(Data[index2-1-windows_offset/4]==0x3032)
+      if(marker)
       {
         patch=0x060000f8;
         Write(0xff86c,(u8*)&patch,sizeof(patch));
@@ -252,106 +253,45 @@ void IWRAM_CODE PatchInternal(u32* Data,int iSize,u32 offset)
   }
 }
 //------------------------------------------------------------------
-void SetTrimSize(u8* buffer,u32 romsize,u32 iSize,u32 mode,BYTE saveMODE)
+static u32 patchBytes(void)
 {
-  u8 byte;
-  u32 bottom;
-  u32 top;
-  u32 alignedSize;
+    if (gl_cheat_count > MAX_CHEAT_CODES) return 0;
+    u32 size = (u8 *)no_CHEAT_end - (u8 *)CHEAT_ReplaceIRQ_start + gl_cheat_count * 8;
+    return size <= PATCH_RESERVE ? size : 0;
+}
 
-	u32  PATCH_LENGTH;
+// Plan the complete image before reserving NOR or replacing the entry branch.
+// tail holds only the bytes actually read from the last 128 KiB page.
+int PlanNorPatch(const u8 *tail, u32 romsize, BYTE saveMODE, u32 *writeSize)
+{
+    u32 size = patchBytes();
+    if (!size || romsize < 0xc0 || romsize > PATCH_LIMIT) return 0;
 
-	//if((gl_rts_on==1)/* || (gl_cheat_on==1)*/ )		
-	//{
-		//PATCH_LENGTH = 0x1000;
-	//}
-	//else 
-	//{
-		//PATCH_LENGTH = 0x300;	
-	//}
-	
-	//if(gl_cheat_on==1){
-		PATCH_LENGTH = 0x2000;
-	//}
-	
-  if(0)
-  {
-	  iTrimSize = 0x1fff000;
-  }
-  else
-  {
-  	
-	  byte=buffer[(romsize-1)%iSize-1];
-	  bottom=(romsize-1)%iSize-1;
-	  if(bottom-16 > PATCH_LENGTH){
-			top=bottom-PATCH_LENGTH-16;
-		}
-		else{
-			top = 0;
-		}
-	  alignedSize=romsize+(16-(romsize&15));
-	  
-	  for(u32 ii=bottom;ii>=top;ii--)
-	  {
-			if(buffer[ii]!=byte||ii==top)
-			{
-			  iTrimSize=ii+4;
-			  iTrimSize=iTrimSize+ ((romsize-1)&0xFFFE0000);
-			  iTrimSize=iTrimSize+(16-(iTrimSize&15));
-			  if(iTrimSize>alignedSize) iTrimSize=alignedSize;	
-			  break;
-			}
-	  }
-  }
+    u32 page = (romsize - 1) & ~(PATCH_WINDOW - 1);
+    u32 count = romsize - page;
+    iTrimSize = (romsize + 15) & ~15u;
+    if (count > 1) {
+        // Preserve the stock padding scan, skipping the final byte.
+        u32 i = count - 2;
+        u32 stop = i > PATCH_RESERVE + 16 ? i - PATCH_RESERVE - 16 : 0;
+        u8 fill = tail[i];
+        while (i > stop && tail[i] == fill) --i;
+        u32 trimmed = (page + i + 4 + 16) & ~15u;
+        if (trimmed >= 0xc0 && trimmed < iTrimSize) iTrimSize = trimmed;
+    }
+    if ((iTrimSize & (PATCH_WINDOW - 1)) + size > PATCH_WINDOW)
+        iTrimSize = page + PATCH_WINDOW;
 
-	if(mode ==1)//nor
-	{
-		if( ((iTrimSize&0x1FFFF)+PATCH_LENGTH)  > 0x20000)//Greater than one flash sector
-		{		
-			iTrimSize = ((romsize+0x1FFFF)/0x20000)*0x20000;
-		}
-		if(romsize <=0x1000000)
-	  {
-  		if((iTrimSize + PATCH_LENGTH) > 16 * 1024 * 1024)
-  		{
-  			if((saveMODE==0x21 )||(saveMODE==0x22 ) )//eeprom game
-  			{
-  				iTrimSize = 0x1000000-PATCH_LENGTH;//can not greater 16MB
-  			}
-  			else{//sram and flash
-  				iTrimSize = 0x1000000; //page
-  			}
-  		}
-	  }		
-	}
-	else
-	{
-	  if(romsize <=0x800000)
-	  {
-	  		if((iTrimSize + PATCH_LENGTH) > 8 * 1024 * 1024)
-	  			iTrimSize = 0x800000; //page
-	  }
-	  else if(romsize <=0x1000000)
-	  {
-  		if((iTrimSize + PATCH_LENGTH) > 16 * 1024 * 1024)
-  		{
-  			if((saveMODE==0x21 )||(saveMODE==0x22 ) )//eeprom game
-  			{
-  				iTrimSize = 0x1000000-PATCH_LENGTH;//can not greater 16MB
-  			}
-  			else{//sram and flash
-  				iTrimSize = 0x1000000; //page
-  			}
-  		}
-	  }
-	  else
-	  {
-	  		if((iTrimSize + PATCH_LENGTH) > 32 * 1024 * 1024)
-	  			iTrimSize = 0x2000000-PATCH_LENGTH; //page
-	  }
-	}
-  Patch_SpecialROM_TrimSize();
-  //DEBUG_printf("iTrimSize5 %08X ", iTrimSize);
+    Patch_SpecialROM_TrimSize();
+    // Known-game offsets can be outside a shortened copy of the ROM.
+    if (iTrimSize > PATCH_LIMIT - size ||
+        (iTrimSize & (PATCH_WINDOW - 1)) + size > PATCH_WINDOW ||
+        (iTrimSize & ~(PATCH_WINDOW - 1)) > page + PATCH_WINDOW) return 0;
+    if ((saveMODE == 0x21 || saveMODE == 0x22) && romsize <= 0x1000000 &&
+        iTrimSize + size > 0x1000000) return 0;
+
+    *writeSize = iTrimSize + size > romsize ? iTrimSize + size : romsize;
+    return 1;
 }
 //------------------------------------------------------------------
 void Patch_B_address(void)
@@ -368,6 +308,8 @@ void Patch_B_address(void)
 void Patch_Reset_Cheat(u32 *Data)
 {	    
 	Patch_B_address();
+    u32 copysize = patchBytes();
+    if (!copysize || iTrimSize - windows_offset >= PATCH_WINDOW) return;
 	u32 Return_address = 0x8000000+ EA_offset*4 + 8;
 		
   u8 * p_patch_start  = (u8*)CHEAT_ReplaceIRQ_start;
@@ -385,7 +327,6 @@ void Patch_Reset_Cheat(u32 *Data)
 	}	
 
 	//cheat
-	u8*p_no_cheat_end =  (u8*)no_CHEAT_end;
 	
 	u32 cheat_count_offset = (u8*)Cheat_count - p_patch_start;		
 	*(vu32*)(patchbuffer+cheat_count_offset) = gl_cheat_count;	
@@ -406,14 +347,6 @@ void Patch_Reset_Cheat(u32 *Data)
 		//DEBUG_printf("%x=%x", *(vu32*)(patchbuffer+cheat_offset+8*ii),*(vu32*)(patchbuffer+cheat_offset+8*ii+4));
 	}
 
-	u32 copysize = p_no_cheat_end-p_patch_start ;
-	copysize = copysize +  gl_cheat_count*8;
-	
-	if(	iTrimSize+copysize > 0x2000000){
-		copysize = 0x2000000 - iTrimSize;
-	}
-	//DEBUG_printf("iTrimSize =%x %x", iTrimSize,copysize);
-		
 	Write(iTrimSize, patchbuffer,copysize);
 }
 //------------------------------------------------------------------
@@ -447,10 +380,11 @@ u32 Get_spend_address(u32* Data)
   u32 address;
   if(updown == 0x00900000)
 		address = ii*4 + offset+16;
-	else if (updown == 0x00100000)
-		address = ii*4 - offset+16;
+	else if (updown == 0x00100000 && offset <= ii*4 + 16)
+		address = ii*4 + 16 - offset;
 	else
-		address = 0;
+		return 0;
+    if (!address || (address & 3) || address >= PATCH_WINDOW) return 0;
   
   if(	(Data[address/4] > 0x03007E80) /*|| (Data[address/4] == 0x03007E00)*/ || (Data[address/4] == 0x0203FFFC) )
   {
@@ -551,63 +485,38 @@ void Make_pat_file(TCHAR* gamefilename)
 	res=f_chdir("/");
 }
 //------------------------------------------------------------------
-void make_mde_name(TCHAR*mdenamebuf,TCHAR* gamefilename)
+#define MDE_PATH_SIZE (sizeof SAVER_FOLDER + 100)
+static int make_mde_name(TCHAR *path, const TCHAR *game)
 {
-	memcpy(mdenamebuf,gamefilename,100);
-	u32 len=strlen(mdenamebuf);
-	mdenamebuf[len-3] = 'm';
-	mdenamebuf[len-2] = 'd';
-	mdenamebuf[len-1] = 'e';	
+    size_t len = strlen(game);
+    if (len <= 4 || len >= 100 || game[len - 4] != '.') return 0;
+    memcpy(path, SAVER_FOLDER "/", sizeof SAVER_FOLDER);
+    memcpy(path + sizeof SAVER_FOLDER, game, len - 3);
+    memcpy(path + sizeof SAVER_FOLDER + len - 3, "mde", 4);
+    return 1;
 }
-//------------------------------------------------------------------
 u8 Check_mde_file(TCHAR *gamefilename)
 {
-    TCHAR path[100];
+    TCHAR path[MDE_PATH_SIZE];
     UINT n=0;
-    make_mde_name(path,gamefilename);
-    if(f_chdir("/SAVER")!=FR_OK || f_open(&gfile,path,FA_READ)!=FR_OK)return 0;
+    if(!make_mde_name(path,gamefilename) || f_open(&gfile,path,FA_READ)!=FR_OK)return 0;
     u8 mode=0;
     int ok=f_read(&gfile,&mode,1,&n)==FR_OK && n==1 && mode<=5;
     f_close(&gfile);
     return ok?mode:0;
 }
-u8 Make_mde_file(TCHAR* gamefilename,u8 Save_num)
+u8 Make_mde_file(TCHAR *gamefilename,u8 Save_num)
 {
-	u32 res;
-	u32 written;
-	u8 w_buffer[16];
-
-	TCHAR currentpath[256];
-	memset(currentpath,00,256);
-	res = f_getcwd(currentpath, sizeof currentpath / sizeof *currentpath);
-	
-	//res = f_mkdir(SAVER_FOLDER);
-	res=f_chdir(SAVER_FOLDER);
-	if(res != FR_OK){
-			return 2;
-	}
-	
-	memset(w_buffer, 0x00, sizeof(w_buffer));
-
-	if(res == FR_OK){
-		TCHAR mdenamebuf[100];	
-		make_mde_name(mdenamebuf,gamefilename);
-
-		res = f_open(&gfile,mdenamebuf, FA_WRITE | FA_OPEN_ALWAYS);
-		if(res == FR_OK)
-		{	
-			f_lseek(&gfile, 0x0000);
-			
-			w_buffer[0] = Save_num;
-			res=f_write(&gfile, (void*)w_buffer, sizeof(w_buffer), (UINT*)&written);
-
-			f_close(&gfile);
-		}
-	}
-	res=f_chdir(currentpath);
-	return res;
+    TCHAR path[MDE_PATH_SIZE];
+    if (Save_num > 5 || !make_mde_name(path,gamefilename)) return 2;
+    FRESULT res = f_mkdir(SAVER_FOLDER);
+    if (res != FR_OK && res != FR_EXIST) return 2;
+    if (f_open(&gfile,path,FA_WRITE | FA_OPEN_ALWAYS) != FR_OK) return 2;
+    u8 data[16] = {Save_num};
+    UINT written = 0;
+    int ok = f_write(&gfile,data,sizeof data,&written) == FR_OK && written == sizeof data;
+    return f_close(&gfile) == FR_OK && ok ? 0 : 2;
 }
-//------------------------------------------------------------------
 //------------------------------------------------------------------
 u32 use_internal_engine(u8 gamecode[])
 {

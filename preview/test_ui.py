@@ -3,7 +3,7 @@ from PIL import Image
 import mgba
 from mgba import press, dll
 
-mgba.load(bytearray(Path('preview/Breeze-T6.1.gba').read_bytes()))
+mgba.load(bytearray(Path('build/Breeze-Review.gba').read_bytes()))
 def snap(name):
  data,w,h,pitch=mgba.frame
  fmt=mgba.fmt
@@ -28,6 +28,28 @@ press(0)
 press(11)
 press(11)
 snap('Setup')
+# Change Dec 26 to Dec 31, then switch to February in a non-leap year.
+from theme import font, color
+def verify_date(s):
+ vram=memoryview(mgba.screen()).cast('H')
+ for j,ch in enumerate(s):
+  for row,bits in enumerate(font[ord(ch)-32]):
+   for col in range(6):
+    idx=(34+row)*240+58+j*6+col
+    assert (vram[idx]==color("e8f0ff")) == bool(bits & (128>>col)), (s,j,row,col)
+verify_date('2026/12/26')
+for key in [8,7,7,4,4,4,4,4,6,4,4]:press(key)
+verify_date('2026/02/28')
+for key in [6,6,8]:press(key)
+verify_date('2026/02/28')
+print('RTC month and day clamping OK')
+def mode_b():
+ vram=memoryview(mgba.screen()).cast('H')
+ return [vram[89*240+x]==color("60eddb") for x in (62,134)]
+assert mode_b()==[True,False],mode_b()
+for key in [5,5,5,8,7,8,7,8,10,11]:press(key)
+assert mode_b()==[False,True],mode_b()
+print('Mode B survives re-opening settings')
 press(11)
 snap('Help')
 press(10)

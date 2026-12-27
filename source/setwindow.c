@@ -57,6 +57,12 @@ void Draw_select_icon(u32 X,u32 Y,u32 mode)
 		Clear(X+4, Y+4, 4, 4, gl_color_selected, 1);
 }
 //---------------------------------------------------------------------------------
+// The RTC year runs from 2000 through 2099.
+static u8 daysInMonth(const u8 *date) {
+    static const u8 days[]={31,28,31,30,31,30,31,31,30,31,30,31};
+    return days[date[_MONTH]-1]+(date[_MONTH]==2 && date[_YEAR]%4==0);
+}
+
 u32 Setting_window(void)
 {
 	u16 keys;
@@ -225,7 +231,7 @@ u32 Setting_window(void)
 				if(SS >59)SS=0;
 				u8 month = UNBCD(datetime[1]&0x1F);
 				u8 day = UNBCD(datetime[2]&0x3F);	
-				if(month ==0)month=1;
+				if(month==0 || month>12)month=1;
 				if(day ==0)day=1;
 					
 				sprintf(msg,"%u/%02u/%02u %02d:%02d:%02d %s",UNBCD(datetime[0])+2000,month,day,HH,MM,SS, wkday);
@@ -251,7 +257,7 @@ u32 Setting_window(void)
 					edit_datetime[_SEC] 	= SS;//UNBCD(datetime[_SEC]&0x7F);
 					edit_datetime[_DAY] 	= day;//UNBCD(datetime[_DAY]&0x3F);
 					edit_datetime[_MONTH] = month;//UNBCD(datetime[_MONTH]&0x1F);
-					edit_datetime[_YEAR] 	= UNBCD(datetime[_YEAR]);
+					edit_datetime[_YEAR] 	= UNBCD(datetime[_YEAR])%100;
 					edit_datetime[_WKD] 	= UNBCD(datetime[_WKD]&0x7);	
 					
 					if(select==1)
@@ -292,6 +298,8 @@ u32 Setting_window(void)
 					if(re_show)
 					{																
 						if(select ==0){
+                            u8 last=daysInMonth(edit_datetime);
+                            if(edit_datetime[_DAY]>last)edit_datetime[_DAY]=last;
 							ClearWithBG((u16*)gImage_SET,x_offset, y_offset, 23*6, 13, 1);	
 							switch(edit_pos)
 							{
@@ -347,20 +355,8 @@ u32 Setting_window(void)
 						if(select ==0){
 							switch(edit_pos) {
 								case 2:
-									//day
-									switch(edit_datetime[_MONTH]) {
-										case 1: case 3: case 5: case 7: case 8: case 10: case 12:
-
-											if(edit_datetime[_DAY]==31) {edit_datetime[_DAY]=1;} else {edit_datetime[_DAY]++;}
-										break;
-										case 4: case 6: case 9: case 11:
-											if(edit_datetime[_DAY]==30) {edit_datetime[_DAY]=1;} else {edit_datetime[_DAY]++;}
-										break;
-										case 2:
-											if((edit_datetime[_YEAR]%4==0 && edit_datetime[_DAY]==29) || (edit_datetime[_YEAR]%4>0 && edit_datetime[_DAY]==28)) {edit_datetime[_DAY]=1;} else {edit_datetime[_DAY]++;}
-										break;
-									}
-								break;
+                                    edit_datetime[_DAY] = edit_datetime[_DAY]>=daysInMonth(edit_datetime) ? 1 : edit_datetime[_DAY]+1;
+                                break;
 								case 1:
 									//month
 									if(edit_datetime[_MONTH]==12) {edit_datetime[_MONTH]=1;} else {edit_datetime[_MONTH]++;}
@@ -394,42 +390,8 @@ u32 Setting_window(void)
 						if(select ==0){
 							switch(edit_pos) {
 								case 2:
-									switch(edit_datetime[_MONTH]) {
-										case 1: case 3: case 5: case 7: case 8: case 10: case 12:
-											if(edit_datetime[_DAY]==1) 
-											{
-												edit_datetime[_DAY]=31;
-											} 
-											else 
-											{
-												//if(edit_datetime[_DAY] > 1)
-													edit_datetime[_DAY]--;
-											}
-										break;
-										case 4: case 6: case 9: case 11:
-											if(edit_datetime[_DAY]==1) 
-											{
-												edit_datetime[_DAY]=30;
-											} 
-											else 
-											{
-												//if(edit_datetime[_DAY] > 1)
-													edit_datetime[_DAY]--;
-											}
-										break;
-										case 2:
-											if(edit_datetime[_DAY]==1) {
-												if(edit_datetime[_YEAR]%4==0) {
-													edit_datetime[_DAY]=29;
-												} else {
-													edit_datetime[_DAY]=28;
-												}
-											} else {
-												edit_datetime[_DAY]--;
-											}
-										break;
-									}
-								break;
+                                    edit_datetime[_DAY] = edit_datetime[_DAY]<=1 ? daysInMonth(edit_datetime) : edit_datetime[_DAY]-1;
+                                break;
 								case 1:
 									if(edit_datetime[_MONTH]==1) {edit_datetime[_MONTH]=12;} else {edit_datetime[_MONTH]--;}
 								break;
@@ -562,7 +524,8 @@ u32 Setting_window(void)
 								case 2:
 									{
 										save_setw_info();
-										Set_OK = 0;	
+										gl_ModeB_init = ModeB_INIT;
+										Set_OK = 0;
 										break;
 									}
 							}

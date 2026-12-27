@@ -23,7 +23,6 @@ extern u32 gl_currentpage;
 extern u32 gl_norOffset;
 extern FIL gfile;
 extern u32 game_total_NOR;
-extern u32 iTrimSize;
 
 extern u8 NOR_FAT_buffer[NOR_FAT_SIZE]EWRAM_BSS;
 //---------------------------------------------------------------
@@ -332,7 +331,7 @@ u32 Find_NOR_space(u32 needsize)
 u32 IWRAM_CODE Loadfile2NOR(TCHAR *filename, u32 NORaddress,u16 have_patch,u8 SAVEMODE)
 {
 	u32 res;
-	u32 ret;
+	UINT ret;
 	u32 filesize;
 	u32 fileneedsize;
 	
@@ -344,7 +343,7 @@ u32 IWRAM_CODE Loadfile2NOR(TCHAR *filename, u32 NORaddress,u16 have_patch,u8 SA
 	u16 flag_64MBrom=0;
 	
 	//u16 readdata;
-	u32 add_patch = 0;
+	u32 writeSize;
 	
 	u16 norid = Read_S98NOR_ID();
 	if(norid == NOR_ID)//S98
@@ -353,26 +352,30 @@ u32 IWRAM_CODE Loadfile2NOR(TCHAR *filename, u32 NORaddress,u16 have_patch,u8 SA
 		if(res != FR_OK)
 				return 1;
 		
-		//DEBUG_printf("11");
-		filesize = f_size(&gfile);		
-		if (filesize < 0xc0 || filesize > 0x4000000 || strlen(filename) >= sizeof tmpNorFS.filename ||
-            f_lseek(&gfile, 0xa0) != FR_OK || f_read(&gfile, temp, 16, (UINT *)&ret) != FR_OK || ret != 16) {
+        if (f_size(&gfile) < 0xc0 || f_size(&gfile) > 0x4000000 ||
+            strlen(filename) >= sizeof tmpNorFS.filename ||
+            f_lseek(&gfile, 0xa0) != FR_OK || f_read(&gfile, temp, 16, &ret) != FR_OK || ret != 16) {
             f_close(&gfile);
             return 1;
         }
-
-		memcpy(tmpNorFS.gamename,temp,0x10);
-		tmpNorFS.rompage = NORaddress >> 17;
-		
-		fileneedsize = ((((filesize+0x3FFFF)/0x40000)*0x40000));
-		if(have_patch)
-		{			
-			if(iTrimSize>=fileneedsize)
-			{
-				fileneedsize = fileneedsize+0x40000;
-				add_patch = 1;
-			}
-		}
+        filesize = f_size(&gfile);
+        memcpy(tmpNorFS.gamename,temp,0x10);
+        writeSize = filesize;
+        if (have_patch) {
+            u32 start = (filesize - 1) & ~0x1ffffu;
+            UINT want = filesize - start, done;
+            if (f_lseek(&gfile,start) != FR_OK ||
+                f_read(&gfile,pReadCache,want,&done) != FR_OK || done != want) {
+                f_close(&gfile);
+                return 1;
+            }
+            if (!PlanNorPatch(pReadCache,filesize,SAVEMODE,&writeSize)) {
+                f_close(&gfile);
+                return 5;
+            }
+        }
+        if (f_lseek(&gfile,0) != FR_OK) { f_close(&gfile); return 1; }
+        fileneedsize = (writeSize + 0x3ffff) & ~0x3ffffu;
 
 		if (!Check_NOR_flash()) { f_close(&gfile); return 3; }
 		u32 Write2Addr = Find_NOR_space(fileneedsize);
@@ -400,15 +403,13 @@ u32 IWRAM_CODE Loadfile2NOR(TCHAR *filename, u32 NORaddress,u16 have_patch,u8 SA
 
 		Chip_Reset();		
 	
-		f_lseek(&gfile, 00);	
-		for(blocknum=0;blocknum<filesize;blocknum+=0x20000)
-		{		
-			//DEBUG_printf("55");
-		
-            bzWriteProgress(blocknum,filesize);
-			u32 want = filesize - blocknum;
+        // Allocation is in 256 KiB units. Program each required 128 KiB
+        // page, including a patch-only page even if it fits in the last unit.
+        for (blocknum=0; blocknum<writeSize; blocknum+=0x20000) {
+            bzWriteProgress(blocknum,writeSize);
+            UINT want = blocknum < filesize ? filesize - blocknum : 0;
             if (want > 0x20000) want = 0x20000;
-            if (f_read(&gfile, pReadCache, want, (UINT *)&ret) != FR_OK || ret != want) {
+            if (want && (f_read(&gfile, pReadCache, want, &ret) != FR_OK || ret != want)) {
                 f_close(&gfile);
                 return 1;
             }
@@ -431,20 +432,8 @@ u32 IWRAM_CODE Loadfile2NOR(TCHAR *filename, u32 NORaddress,u16 have_patch,u8 SA
 			
 
 		}
-		f_close(&gfile);
-		
-		if(have_patch)
-		{
-			if(add_patch)
-			{
-				//wait_btn();
-				Block_Erase(blocknum+Write2Addr);
-				GBApatch_NOR((u32*)pReadCache,0x20000,blocknum);
-				WriteFlash_with64word(blocknum+Write2Addr,pReadCache,0x20000);
-                if(bzVerify() && !bzCompareBlock(blocknum+Write2Addr,pReadCache))return 4;
-			}
-		}
-		bzWriteProgress(filesize,filesize);
+        f_close(&gfile);
+        bzWriteProgress(writeSize,writeSize);
         Save_NORgame_info((u16*)pNorFS, sizeof pNorFS);
 		Save_NOR_FAT_info();
 		return 0;

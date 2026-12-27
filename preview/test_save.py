@@ -37,7 +37,7 @@ dll.retro_get_memory_data.restype=c_void_p
 card=bytearray(1024)
 card[:3]=bytes([235,60,144])
 card[3:11]=b'MSDOS5.0'
-struct.pack_into('<HBHBHHBHHHII',card,11,512,1,1,1,128,8192,248,32,32,64,0,0)
+struct.pack_into('<HBHBHHBHHHII',card,11,512,1,1,2,128,8192,248,32,32,64,0,0)
 card[54:62]=b'FAT16   '
 card[510:516]=bytes([85,170,248,255,255,255])
 rom=Path('build/save-test.gba').read_bytes().ljust(0x100000,bytes([255]))+card

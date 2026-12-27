@@ -66,7 +66,7 @@ def splash():
                     w=(j+(j%6))//6
                     d.line((xx-w,h-r+j,xx+w,h-r+j),bg)
     mark(d,43,26,3)
-    text(d,60,55,'0.6.1  /  AIR   T6.1',accent)
+    text(d,60,55,'T6.1  /  TEST BUILD ',accent)
     return im
 def resource(original):
     a=bytearray(original)
@@ -86,7 +86,7 @@ def resource(original):
             for i in range(4):d.rounded_rectangle((2,32+17*i,236,46+17*i),3,panel)
             text(d,7,113,'A  Edit    D-pad  Change    OK  Save',muted)
             text(d,7,137,'L  Library                   R  Help',accent)
-        if tab>=2:text(d,208,4,'T6.1',white)
+        if tab>=2:text(d,201,4,'REVIEW',white)
         put(off,im)
     im=Image.new('RGB',(128,110),panel)
     d=ImageDraw.Draw(im)
