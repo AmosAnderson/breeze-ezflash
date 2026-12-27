@@ -51,11 +51,12 @@ def test(name, entries, expected, badmap=False, erased=False):
     if badmap: rom[fat]^=255
     buf=(c_char*len(rom)).from_buffer(rom)
     assert dll.retro_load_game(byref(Info(b'test.gba',addressof(buf),len(rom),None)))
-    for _ in range(55):dll.retro_run()
+    for _ in range(100):dll.retro_run()
     assert dll.retro_get_memory_size(3)>=0x14014
-    actual=struct.unpack('<5I',string_at(dll.retro_get_memory_data(3)+0x14000,20))
+    actual=struct.unpack('<7I',string_at(dll.retro_get_memory_data(3)+0x14000,28))
     print(name,actual)
     assert actual[0]==0x54455354 and actual[1:4]==expected
+    assert actual[5:]==(1,0)
     if entries and expected[0]:assert actual[4]==min(e[1] for e in entries)
     dll.retro_unload_game()
 

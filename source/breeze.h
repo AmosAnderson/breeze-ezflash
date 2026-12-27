@@ -1,0 +1,36 @@
+#pragma once
+#include <gba_base.h>
+#define BZ_VERSION "Breeze 0.6  /  T6"
+#define BZ_BG RGB(2,3,6)
+#define BZ_PANEL RGB(4,6,10)
+#define BZ_MUTED RGB(18,22,26)
+#define BZ_INK RGB(29,30,31)
+#define BZ_GOLD RGB(31,24,9)
+#define BZ_ERR RGB(31,14,14)
+extern u16 bzAccent;
+extern int bzDemo;
+extern u32 game_total_NOR, game_total_SD, folder_total;
+extern char currentpath[];
+void bzBrowser(int demo);
+void bzHeader(int page);
+void bzText(const char *s,int x,int y,u16 color);
+void bzNotice(const char *line,const char *detail);
+int bzConfirm(const char *line,const char *detail);
+void bzRecent(char *file);
+void bzWriteProgress(u32 done, u32 total);
+int bzVerify(void);
+int bzDuplicate(const char *filename);
+void bzSpace(void);
+void bzSaveRestore(const char *game);
+int bzSaveName(char *name,const char *game);
+int bzBackup(const char *filename,u32 bytes);
+int bzLoad(const char *filename);
+int bzCreate(const char *filename,u32 bytes);
+int bzRecover(const char *filename);
+void bzPending(void);
+void bzHelp(void);
+void bzSplash(void);
+void bzResetState(void);
+void bzStatus(const char *s);
+int bzCompareBlock(u32 address, const u8 *buffer);
+int bzRestoreSlot(const char *s,int slot);

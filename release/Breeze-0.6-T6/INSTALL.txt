@@ -1,0 +1,57 @@
+Breeze 0.6 / T6 for EZ-FLASH Air FW5
+Experimental kernel based on Air 1.06. No FPGA updater or bitstream.
+This is a cumulative release. T3 through T5 are included.
+
+Before installing
+Use the current working kernel to finish backing up the last game's save.
+Copy the entire microSD card to your PC, especially SAVER. Keep the T2
+update from release/Air-EN-1.06-T2 somewhere off the card. Do not use T1.
+Use a spare card and disposable test save for the first run if possible.
+
+With power off, copy only this folder's ezairkernel.bin to the microSD
+root. Insert the card in Mode A. Hold R when powering on. Confirm the
+kernel upgrade with A, keep power stable and follow the completion prompt.
+Do not format NOR. No FPGA update is expected. Check Help for Breeze 0.6
+/ T6 and FW5. To return to T2 use the same procedure with the T2 file.
+
+First checks
+Open NOR with L. Compare the list against T2 before changing anything.
+If entries are missing or a map error appears, stop and use T2. Do not
+format, delete games or write new games as a repair. Test save, reboot,
+backup, reload and restore on a disposable game before relying on T6.
+
+Controls
+L and R move between NOR, SD, Setup and Help. D-pad left/right pages.
+A opens game actions. B returns. Select toggles existing /IMGS artwork.
+Start opens Library. Highlight a game before adding it to Favorites or
+restoring a save. L + Start on SD asks before deleting the selected file.
+Format NOR requires a separate confirmation followed by holding Select
+and pressing Start. This erases all installed games.
+
+Start > Breeze settings cycles filename style, repeat speed, accent,
+block verification and cover art. Settings, eight favorite paths, ten
+recent NOR launches and the last opened game live in /BREEZE. Two copies
+alternate with checksums. SD and NOR favorites are separate. The browser
+shows up to 256 folders and 512 files per directory and skips names of
+100 bytes or more. 'Limit' means some items are hidden. Short titles hide
+common regions and revisions only in the display. Use Original to check
+ambiguous titles. A chip means the filename matches NOR, not that the
+game contents have been compared. The SD browser can jump to that entry.
+ROM archives must already be extracted. No PC synchronization is included.
+
+Saves
+Live .sav and .esv files remain in /SAVER. As in T2, games sharing a
+save basename can share progress. Avoid conflicting names. The latest
+three changed versions are in /SAVER/Breeze/1, /2 and /3 (1 is newest).
+/SAVER/Breeze/New is staging. Backup writes are reopened and compared
+before replacing a live save. Failed or blank overwrites stop for review.
+If backup fails, keep the pending save and check the card. Explicitly
+discarding it abandons new progress. Restore changes the SD save for the
+next Mode A launch. It does not immediately program Mode B FRAM.
+Backups on the same card do not protect against card loss or corruption.
+
+Testing
+mGBA tests exercised the browser, 29 save checks with a simulated FAT16
+disk and 11 NOR directory cases with matching and mismatching readback.
+The hardware package boots to the expected SD error without an Air.
+T6 has not been tested on a physical cart. T2 is the hardware baseline.

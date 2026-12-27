@@ -5,6 +5,7 @@
 #include "NORflash_OP.h"
 #include "lang.h"
 #include "draw.h"
+#include "breeze.h"
 extern u32 game_total_NOR;
 extern u16 SET_info_buffer[512];
 extern void Show_ICON_filename_NOR(u32 offset, u32 selected);
@@ -30,6 +31,11 @@ int __wrap_main(void)
     result[4] = pNorFS[0].rompage;
     for (unsigned i=0; i<512; ++i)
         if (SET_info_buffer[i] != 0xa5a5) for (;;) {}
+    memset(pReadCache,0xff,0x20000);
+    bzWriteProgress(1024,2048);
+    result[5] = bzCompareBlock(0x800000,pReadCache);
+    pReadCache[0x1fffe]=0;
+    result[6] = bzCompareBlock(0x800000,pReadCache);
     result[0] = 0x54455354;
     for (;;) {}
 }

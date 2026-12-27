@@ -1,0 +1,571 @@
+#include <gba.h>
+#include <string.h>
+#include <stdio.h>
+#include "ezkernel.h"
+#include "Ezcard_OP.h"
+#include "NORflash_OP.h"
+#include "RTC.h"
+#include "draw.h"
+#include "lang.h"
+#include "breeze.h"
+
+extern FM_FILE_FS pFilename_buffer[];
+extern FM_Folder_FS pFolder[];
+extern u8 NOR_FAT_buffer[];
+extern u16 gl_show_Thumbnail;
+extern char currentpath_temp[];
+extern u32 Load_Thumbnail(char *);
+extern u32 Check_file_type(char *);
+extern void SD_list_L_START(u32,u32,u32);
+extern void Show_MENU(u32,PAGE_NUM,u32,u32,u32,u32);
+extern void Show_MENU_btn(void);
+extern void Sort_folder(u32),Sort_file(u32);
+extern void Show_NOR_fat_use(void);
+extern void ShowTime(u32,u32);
+extern void CheckSwitch(void);
+
+#define ROWS 8
+#define MAX_FAV 8
+#define RECENTS 10
+#define MAXPATH 360
+struct prefs {
+    u32 magic,sequence;
+    u8 speed,clean,theme,verify,art;
+    char last[MAXPATH];
+    char favorites[MAX_FAV][MAXPATH];
+    char recent[RECENTS][100];
+    u32 check;
+};
+static struct prefs pref EWRAM_BSS;
+static u16 sdpos,norpos;
+static u8 limited;
+u16 bzAccent=RGB(12,29,27);
+int bzDemo;
+static const u16 accents[]={RGB(12,29,27), RGB(18,30,15), BZ_GOLD};
+static const char *const stores[]={"/BREEZE/A.DAT","/BREEZE/B.DAT"};
+
+void bzText(const char *s,int x,int y,u16 c) {
+    DrawHZText12((char*)s,0,x,y,c,1);
+}
+static void releaseKeys(void) {
+    do {VBlankIntrWait();scanKeys();keysUp();keysDown();keysDownRepeat();}while(keysHeld());
+}
+static unsigned press(void) {
+    unsigned k;
+    do {VBlankIntrWait();scanKeys();k=keysDown();} while(!k);
+    return k;
+}
+static void panel(int x,int y,int w,int h) {
+    Clear(x,y,w,h,BZ_PANEL,1);
+    Clear(x,y,w,2,bzAccent,1);
+}
+static void dialog(const char *s,const char *t,const char *buttons) {
+    Clear(0,0,240,160,BZ_BG,1);
+    panel(9,46,222,70);
+    DrawHZText12((char*)s,34,17,55,bzAccent,1);
+    DrawHZText12((char*)t,34,17,72,BZ_INK,1);
+    bzText(buttons,17,94,BZ_MUTED);
+}
+void bzNotice(const char *s,const char *t) {
+    dialog(s,t,"B  Back");
+    while(!(press()&KEY_B)){}
+}
+int bzConfirm(const char *s,const char *t) {
+    dialog(s,t,"A  Confirm           B  Cancel");
+    for(;;){unsigned k=press();if(k&KEY_B)return 0;if(k&KEY_A)return 1;}
+}
+void bzStatus(const char *s) {
+    panel(9,110,222,33);
+    bzText(s,18,121,BZ_INK);
+}
+void bzSplash(void) {
+    DrawPic(gImage_splash,0,0,240,160,0,0,1);
+    for(int i=0;i<48;i++) {VBlankIntrWait();scanKeys();if(keysDown())break;}
+}
+void bzHeader(int page) {
+    u16 *img=page==SD_list?gImage_SD:page==NOR_list?gImage_NOR:page==HELP?gImage_HELP:gImage_SET;
+    DrawPic(img,0,0,240,160,0,0,1);
+}
+void bzHelp(void) {
+    bzHeader(HELP);
+    const char *const tips[]={"L / R     Switch tabs","D-pad     Move / page","A         Game actions","Start     Library menu","Select    Toggle art","L + Start Delete SD file","L + R + Start   Reset","L + R + Select  Cheats"};
+    for(int i=0;i<8;i++)bzText(tips[i],7,25+14*i,i<6?BZ_INK:BZ_MUTED);
+    DrawPic(gImage_English_manual,164,31,70,70,0,0,1);
+    bzText("Air manual",169,105,bzAccent);
+    char v[40];
+    if(bzDemo) strcpy(v,BZ_VERSION "     PREVIEW");
+    else sprintf(v,BZ_VERSION "    FW%u   K1.06",Read_FPGA_ver()&255);
+    bzText(v,7,143,bzAccent);
+    while(!(press()&(KEY_L|KEY_B))){}
+}
+void bzResetState(void) {
+    memset(&pref,0,sizeof pref);
+    pref.clean=1; pref.speed=1; pref.verify=1; pref.art=gl_show_Thumbnail;
+    sdpos=norpos=0;
+}
+static u32 check(struct prefs *v) {
+    return crc32((unsigned char*)v,__builtin_offsetof(struct prefs,check));
+}
+static int readPref(int id,struct prefs *v) {
+    FIL f; UINT got;
+    if(f_open(&f,stores[id],FA_READ)!=FR_OK) return 0;
+    int ok=f_read(&f,v,sizeof *v,&got)==FR_OK && got==sizeof *v;
+    f_close(&f);
+    if(!ok)return 0;
+    for(int i=0;i<MAX_FAV;i++){
+        char *s=v->favorites[i];
+        if(s[MAXPATH-1] || (*s && *s!='#' && *s!='/'))return 0;
+    }
+    for(int i=0;i<RECENTS;i++)if(v->recent[i][99])return 0;
+    return v->magic==0x365a5242 && v->check==check(v) && v->theme<3 &&
+        v->speed<3 && v->clean<3 && !v->last[MAXPATH-1];
+}
+static int store(void) {
+    if(bzDemo)return 1;
+    FRESULT r=f_mkdir("/BREEZE");
+    if(r!=FR_OK && r!=FR_EXIST) return 0;
+    FIL f;UINT done;
+    pref.magic=0x365a5242;pref.sequence++;pref.check=check(&pref);
+    int id=pref.sequence&1;
+    int ok=f_open(&f,stores[id],FA_CREATE_ALWAYS|FA_WRITE)==FR_OK;
+    if(ok){
+        ok=f_write(&f,&pref,sizeof pref,&done)==FR_OK && done==sizeof pref;
+        ok=f_close(&f)==FR_OK && ok;
+    }
+    if(!ok || !readPref(id,(struct prefs*)pReadCache) || memcmp(pReadCache,&pref,sizeof pref)){
+        pref.sequence--;return 0;
+    }
+    return 1;
+}
+static void persist(void) {
+    if(!store()) bzNotice("Preferences not saved","Check /BREEZE and free space");
+}
+static void apply(void) {
+    bzAccent=accents[pref.theme];
+    setRepeat(pref.speed==0?22:pref.speed==1?16:11,pref.speed==0?6:pref.speed==1?3:2);
+}
+int bzVerify(void) {return pref.verify;}
+static int installed(const char *s) {
+    for(u32 i=0;i<game_total_NOR;i++) if(!strcasecmp(pNorFS[i].filename,s))return i;
+    return -1;
+}
+int bzDuplicate(const char *name) {
+    if(installed(name)<0) return 0;
+    bzNotice("Already installed","Open this game on the NOR tab");
+    return 1;
+}
+void bzWriteProgress(u32 done,u32 total) {
+    char msg[36];
+    unsigned pc=done>=total?100:(u32)(((unsigned long long)done*100)/total);
+    sprintf(msg,"%s   %3u%%",pref.verify?"Write + verify":"Writing to NOR",pc);
+    Clear(0,127,240,33,BZ_BG,1);
+    bzText(msg,10,131,BZ_INK);
+    Clear(10,148,220,4,BZ_PANEL,1);
+    if(pc) Clear(10,148,220*pc/100,4,bzAccent,1);
+}
+static void usage(u32 *free,u32 *best) {
+    u32 run=0;*free=*best=0;
+    for(u32 i=0;i<NOR_FAT_SIZE;i++){
+        if(NOR_FAT_buffer[i])run=0;
+        else { ++*free; if(++run>*best)*best=run; }
+    }
+}
+void bzSpace(void) {
+    if(nor_error){bzNotice(nor_error,"No changes made");return;}
+    u32 free,best;usage(&free,&best);
+    char line[38];
+    bzHeader(NOR_list);
+    bzText("NOR STORAGE",9,25,bzAccent);
+    sprintf(line,"%lu of 120 MiB used   %lu/64 games",(960-free)/8,game_total_NOR);
+    bzText(line,9,41,BZ_INK);
+    for(int i=0;i<960;i++)Clear(24+i%96*2,57+i/96*4,2,3,NOR_FAT_buffer[i]?bzAccent:RGB(7,10,15),1);
+    sprintf(line,"Free          %lu KiB",free*128);bzText(line,9,101,BZ_INK);
+    sprintf(line,"Largest gap   %lu KiB",best*128);bzText(line,9,117,BZ_INK);
+    bzText("B  Back",9,143,BZ_MUTED);
+    while(!(press()&KEY_B)){}
+}
+void bzRecent(char *file) {
+    int i=0;
+    while(i<RECENTS-1 && strcmp(pref.recent[i],file))i++;
+    if(!i)return;
+    memmove(pref.recent+1,pref.recent,100*i);
+    strcpy(pref.recent[0],file);
+    persist();
+}
+
+static void title(char *dst,const char *name) {
+    strcpy(dst,name);
+    if(!pref.clean)return;
+    char *dot=strrchr(dst,'.');
+    if(dot && Check_file_type(dst)!=255)*dot=0;
+    if(pref.clean==2){
+        const char *tags[]={" (USA"," (Europe"," (Japan"," (World"," (Rev "," (Asia"," (Australia"," (Canada"," (France"," (Germany"," (Spain"," (Italy"," (Korea"," (Brazil"," (China"," (UK)"};
+        for(unsigned i=0;i<sizeof tags/sizeof *tags;i++){
+            char *a=strstr(dst,tags[i]);
+            if(a && a!=dst){
+                char *b=strchr(a,')');
+                if(b)memmove(a,b+1,strlen(b+1)+1);
+            }
+        }
+    }
+}
+static const char *item(int page,unsigned index) {
+    if(page==NOR_list)return pNorFS[index].filename;
+    if(index<folder_total)return pFolder[index].filename;
+    return pFilename_buffer[index-folder_total].filename;
+}
+static int full(char *dst,int page,unsigned index) {
+    const char *s=item(page,index);
+    if(page==NOR_list) return snprintf(dst,MAXPATH,"#%s",s)<MAXPATH;
+    return snprintf(dst,MAXPATH,"%s%s%s",currentpath,strcmp(currentpath,"/")?"/":"",s)<MAXPATH;
+}
+static int favorite(const char *key) {
+    for(int i=0;i<MAX_FAV;i++)if(!strcmp(key,pref.favorites[i]))return i;
+    return -1;
+}
+static void toggle(const char *key) {
+    int i=favorite(key);
+    if(i<0){
+        for(i=0;i<MAX_FAV && *pref.favorites[i];i++);
+        if(i==MAX_FAV){bzNotice("Favorites full","Remove a favorite first");return;}
+        strcpy(pref.favorites[i],key);
+    }else *pref.favorites[i]=0;
+    persist();
+}
+static void icon(int x,int y,int index,u16 c) {
+    static const unsigned short pixels[][10]={
+        {0x380,0x3ff,0x201,0x3ff,0x301,0x301,0x301,0x301,0x3ff,0},
+        {0x3ff,0x201,0x2fd,0x285,0x2fd,0x201,0x201,0x3ff,0x154,0},
+        {0x1fe,0x102,0x17a,0x14a,0x17a,0x102,0x152,0x10a,0x1fe,0},
+        {0,0x3ff,0x201,0x281,0x3c5,0x289,0x201,0x3ff,0,0},
+        {0x030,0x030,0x078,0x3ff,0x1fe,0x0fc,0x0fc,0x1ce,0x102,0},
+        {0x1fe,0x102,0x162,0x1f2,0x16a,0x102,0x1fe,0x0a8,0x0a8,0}
+    };
+    u16 *v=VideoBuffer;
+    for(int r=0;r<10;r++)for(int j=0;j<10;j++)
+        if(pixels[index][r]&(512>>j)) v[(r+y)*240+j+x]=c;
+}
+static void drawRow(int page,int row,int index,int active,int art,int scroll) {
+    int y=23+15*row,folder=page==SD_list && (unsigned)index<folder_total;
+    const char *s=item(page,index);
+    int type=folder?0:Check_file_type((char*)s);
+    char key[MAXPATH],name[104],size[16];
+    full(key,page,index);
+    int star=favorite(key)>=0;
+    int oncart=!folder && page==SD_list && installed(s)>=0;
+    if(folder)strcpy(name,s);else title(name,s);
+    int shortrow=art && row>=3;
+    int w=shortrow?109:232;
+    int columns=shortrow?14:28;
+    u16 bg=active?bzAccent:(row&1?RGB(2,4,7):BZ_BG);
+    u16 fg=active?BZ_BG:BZ_INK;
+    Clear(4,y+1,w,12,bg,1);Clear(6,y,w-4,14,bg,1);
+    icon(9,y+3,star?4:folder?0:page==NOR_list?5:type==3?3:type==1||type==2?2:1,
+        active?BZ_BG:star?BZ_GOLD:folder?RGB(14,23,31):bzAccent);
+    if((int)strlen(name)>columns && scroll>0) {
+        int p=scroll%(strlen(name)+10);
+        if(p>=(int)strlen(name))p=0;
+        for(int j=0;j<p;j++)if((u8)name[j]>=0x81 && ++j==p) p++;
+        if(p<(int)strlen(name))memmove(name,name+p,strlen(name+p)+1);
+    }
+    DrawHZText12(name,columns,24,y+1,fg,1);
+    if(shortrow)return;
+    if(folder)strcpy(size,"DIR");
+    else {
+        u32 n=page==NOR_list?pNorFS[index].filesize:pFilename_buffer[index-folder_total].filesize;
+        if(n>=1048576)sprintf(size,"%luM",n>>20);
+        else sprintf(size,"%luK",n>>10);
+    }
+    if(oncart)icon(195,y+3,5,active?BZ_BG:BZ_GOLD);
+    bzText(size,231-6*strlen(size),y+1,active?BZ_BG:BZ_MUTED);
+}
+
+static void clockbar(void) {
+    if(bzDemo){bzText("12:45",204,4,BZ_INK);return;}
+    u8 tm[3];char line[12];
+    rtc_enable();rtc_gettime(tm);rtc_disenable();
+    sprintf(line,"%02x:%02x",tm[0]&63,tm[1]&127);
+    Clear(203,4,35,12,RGB(3,4,8),1);bzText(line,204,4,BZ_INK);
+}
+static void footer(int page,int pos,int count) {
+    char msg[38];
+    Clear(0,145,240,15,BZ_PANEL,1);
+    if(page==NOR_list && !nor_error){
+        u32 free,best;usage(&free,&best);
+        sprintf(msg,"%luM free  %luM max",free/8,best/8);
+    }else sprintf(msg,"%d / %d%s",count?pos+1:0,count,limited?"  Limit":"");
+    bzText(msg,7,146,bzAccent);
+    bzText("A Open  Start Menu",127,146,BZ_INK);
+}
+static void draw(int page,int pos,int top,int count) {
+    bzHeader(page);
+    clockbar();
+    int art=page==SD_list && count && pref.art && (unsigned)pos>=folder_total &&
+            Check_file_type((char*)item(page,pos))==0;
+    if(!count) {
+        bzText(page==NOR_list?(nor_error?nor_error:"NOR empty"):"Folder empty",12,66,BZ_INK);
+        bzText("Start  Library menu",12,84,bzAccent);
+    }
+    for(int i=0;i<ROWS && i+top<count;i++)drawRow(page,i,i+top,i+top==pos,art,0);
+    footer(page,pos,count);
+    if(art) {
+        int found=!bzDemo && Load_Thumbnail((char*)item(page,pos));
+        DrawPic(found?(void*)(pReadCache+0x10036):gImage_NOTFOUND,116,65,120,80,0,0,1);
+    }
+}
+static int list(const char *heading,const char **names,int n,int start) {
+    int at=start,top=0;
+    for(;;){
+        if(at<top)top=at;
+        if(at>=top+7)top=at-6;
+        Clear(0,0,240,160,BZ_BG,1);
+        panel(10,7,220,146);
+        bzText(heading,20,14,bzAccent);
+        for(int i=top;i<n && i<top+7;i++) {
+            int y=32+(i-top)*14;
+            if(i==at)Clear(16,y-1,208,14,bzAccent,1);
+            DrawHZText12((char*)names[i],33,20,y,at==i?BZ_BG:BZ_INK,1);
+        }
+        bzText("A  Choose                B  Back",20,135,BZ_MUTED);
+        unsigned k=press();
+        if(k&KEY_B)return -1;
+        if(k&KEY_A)return at;
+        if(k&KEY_UP)at=at?at-1:n-1;
+        if(k&KEY_DOWN)at=(at+1)%n;
+    }
+}
+static void options(void) {
+    int row=0;
+    const char *modes[]={"Original","No extension","Short titles"};
+    const char *colors[]={"Lagoon","Mint","Sunrise"};
+    const char *speeds[]={"Relaxed","Normal","Fast"};
+    for(;;){
+        char a[36],b[36],c[36],d[36],e[36];
+        sprintf(a,"File names        %s",modes[pref.clean]);
+        sprintf(b,"Key repeat        %s",speeds[pref.speed]);
+        sprintf(c,"Accent            %s",colors[pref.theme]);
+        sprintf(d,"Verify writes     %s",pref.verify?"On":"Off");
+        sprintf(e,"Cover art         %s",pref.art?"On":"Off");
+        const char *items[]={a,b,c,d,e,"Save and return"};
+        row=list("BREEZE SETTINGS",items,6,row);
+        if(row<0 || row==5){persist();return;}
+        if(!row)pref.clean=(pref.clean+1)%3;
+        if(row==1)pref.speed=(pref.speed+1)%3;
+        if(row==2)pref.theme=(pref.theme+1)%3;
+        if(row==3)pref.verify^=1;
+        if(row==4)pref.art^=1;
+        apply();
+    }
+}
+static void refresh(void) {
+    if(bzDemo)return;
+    limited=0;
+    Check_NOR_flash();
+    DIR dir;FILINFO file;
+    folder_total=game_total_SD=0;
+    if(f_chdir(currentpath)!=FR_OK){strcpy(currentpath,"/");f_chdir("/");}
+    if(f_opendir(&dir,currentpath)!=FR_OK){bzNotice("Cannot open folder","Check the microSD");return;}
+    for(;;) {
+        if(f_readdir(&dir,&file)!=FR_OK){bzNotice("Directory read failed","Check the microSD");break;}
+        char *s=file.fname;
+        if(!*s)break;
+        if((file.fattrib&(AM_HID|AM_SYS)) || *s=='.')continue;
+        if((!strcmp(currentpath,"/") || !strcasecmp(currentpath,"/SAVER")) && !strcasecmp(s,"BREEZE"))continue;
+        if(strlen(s)>=100){limited=1;continue;}
+        if(file.fattrib&AM_DIR){
+            if(folder_total>=MAX_folder){limited=1;continue;}
+            strcpy(pFolder[folder_total++].filename,s);
+        }else{
+            if(game_total_SD>=MAX_files){limited=1;continue;}
+            strcpy(pFilename_buffer[game_total_SD].filename,s);
+            pFilename_buffer[game_total_SD++].filesize=file.fsize;
+        }
+    }
+    f_closedir(&dir);
+    Sort_folder(folder_total);Sort_file(game_total_SD);
+}
+static int jump(const char *key,int *page) {
+    if(*key=='#') {
+        int n=installed(key+1);
+        if(n<0)return 0;
+        *page=NOR_list;norpos=n;return 1;
+    }
+    const char *s=strrchr(key,'/');
+    if(!s || *key!='/' || s-key>=MAX_path_len)return 0;
+    char old[MAX_path_len];strcpy(old,currentpath);
+    size_t n=s-key?s-key:1;
+    memcpy(currentpath,key,n);currentpath[n]=0;
+    refresh();
+    for(unsigned i=0;i<folder_total+game_total_SD;i++)if(!strcmp(item(SD_list,i),s+1)){
+        sdpos=i;*page=SD_list;return 1;
+    }
+    strcpy(currentpath,old);refresh();return 0;
+}
+static void recall(int recent,int *page) {
+    const char *names[RECENTS];
+    const char *keys[RECENTS];
+    int n=0;
+    for(int i=0;i<(recent?RECENTS:MAX_FAV);i++){
+        const char *s=recent?pref.recent[i]:pref.favorites[i];
+        if(!*s)continue;
+        keys[n]=s;
+        names[n]=recent?s:*s=='#'?s+1:strrchr(s,'/')+1;
+        ++n;
+    }
+    if(!n){bzNotice(recent?"No recent launches":"No favorites yet",recent?"Play a game from NOR":"Use Start to add a favorite");return;}
+    int k=list(recent?"RECENTLY PLAYED":"FAVORITES",names,n,0);
+    if(k<0)return;
+    char key[MAXPATH];
+    snprintf(key,sizeof key,"%s%s",recent?"#":"",keys[k]);
+    if(!jump(key,page)){
+        if(!recent && bzConfirm("Game missing","Remove this favorite?"))toggle(key);
+        else if(recent)bzNotice("No longer installed","Check NOR");
+    }
+}
+static void quick(int *page,unsigned idx,int count) {
+    int game=count && (*page==NOR_list || idx>=folder_total) &&
+        Check_file_type((char*)item(*page,idx))!=255;
+    char key[MAXPATH]={0};
+    if(game)full(key,*page,idx);
+    const char *choices[]={"Favorites","Recently played",
+        favorite(key)>=0?"Remove favorite":"Add favorite","Restore save","NOR storage","Breeze settings","About Breeze"};
+    int row=list("LIBRARY",choices,7,0);
+    if(row==0 || row==1)recall(row,page);
+    if(row==2 || row==3){
+        if(!game)bzNotice("Select a game first","Highlight a game and press Start");
+        else if(row==2)toggle(key);
+        else bzSaveRestore(item(*page,idx));
+    }
+    if(row==4)bzSpace();
+    if(row==5)options();
+    if(row==6)bzHelp();
+}
+static void demoMenu(int page,int pos) {
+    int row=0;
+    for(;;) {
+        DrawPic(gImage_MENU,56,25,128,110,0,0,1);Show_MENU_btn();
+        Show_MENU(row,page,0,0,0,!pos);
+        unsigned k=press();
+        if(k&KEY_B)return;
+        if(k&KEY_DOWN)row=(row+1)%(page==NOR_list && !pos?5:3);
+        if((k&KEY_UP)&&row)row--;
+        if(k&KEY_A){
+            if(!row && page==NOR_list)bzRecent(pNorFS[pos].filename);
+            if(!row && page==SD_list){
+                for(int i=0;i<=100;i+=5){bzWriteProgress(i,100);for(int j=0;j<3;j++)VBlankIntrWait();}
+            }
+            bzNotice("Preview only","No cartridge changes");return;
+        }
+    }
+}
+void bzBrowser(int demo) {
+    bzDemo=demo;
+    bzResetState();
+    strcpy(currentpath,"/");
+    int page=SD_list;
+    if(!demo) {
+        for(int i=0;i<2;i++){
+            struct prefs *v=(void*)pReadCache;
+            if(readPref(i,v) && v->sequence>pref.sequence)memcpy(&pref,v,sizeof pref);
+        }
+        refresh();
+        if(*pref.last)jump(pref.last,&page);
+    }else{
+        sdpos=5;
+        strcpy(pref.favorites[0],"/Golden Sun (USA, Europe).gba");
+        strcpy(pref.recent[0],pNorFS[0].filename);
+    }
+    apply();
+    int top=0,dirty=1;
+    unsigned tick=0;
+    for(;;){
+        int count=page==NOR_list?game_total_NOR:folder_total+game_total_SD;
+        u16 *pos=page==NOR_list?&norpos:&sdpos;
+        if(*pos>=count)*pos=count?count-1:0;
+        if(*pos<top)top=*pos;
+        if(*pos>=top+ROWS)top=*pos-ROWS+1;
+        if(top+ROWS>count)top=count>ROWS?count-ROWS:0;
+        if(dirty){draw(page,*pos,top,count);dirty=0;tick=0;}
+        VBlankIntrWait();scanKeys();tick++;
+        unsigned down=keysDown(),k=down|keysDownRepeat();
+        if(!k){
+            if(tick%240==0)clockbar();
+            if(count && tick>80 && !(tick%10))
+                drawRow(page,*pos-top,*pos,1,page==SD_list && pref.art && *pos>=folder_total &&
+                    !Check_file_type((char*)item(page,*pos)),(tick-80)/10);
+            continue;
+        }
+        int before=*pos;
+        if(k&KEY_UP){if(*pos)(*pos)--;}
+        else if(k&KEY_DOWN){if(*pos+1<count)(*pos)++;}
+        else if(k&KEY_LEFT)*pos=*pos>ROWS?*pos-ROWS:0;
+        else if((k&KEY_RIGHT)&&count)*pos=*pos+ROWS<count?*pos+ROWS:count-1;
+        if(*pos!=before){
+            if(*pos>=top && *pos<top+ROWS && (!pref.art || page==NOR_list)) {
+                drawRow(page,before-top,before,0,0,0);
+                drawRow(page,*pos-top,*pos,1,0,0);
+                footer(page,*pos,count);
+                tick=0;
+            } else dirty=1;
+            continue;
+        }
+        if(!down)continue;
+        keysUp();
+        dirty=1;
+        if((down&KEY_START)&&(keysHeld()&KEY_L) && page==SD_list && count && *pos>=folder_total){
+            if(!demo){SD_list_L_START(0,*pos,folder_total);refresh();}
+        }else if(down&KEY_START){quick(&page,*pos,count);top=0;}
+        else if(down&KEY_SELECT){pref.art^=1;persist();}
+        else if(down&KEY_L){
+            if(page==SD_list && !(keysHeld()&KEY_START)){
+                while(keysHeld()&KEY_L){
+                    VBlankIntrWait();scanKeys();
+                    if(keysDown()&KEY_START){
+                        if(!demo && count && *pos>=folder_total){SD_list_L_START(0,*pos,folder_total);refresh();}
+                        goto again;
+                    }
+                }
+                page=NOR_list;top=0;
+            }
+        }else if(down&KEY_R){
+            if(page==NOR_list){page=SD_list;top=0;}
+            else {
+                do {VBlankIntrWait();scanKeys();}while(keysHeld()&KEY_R);
+                for(;;){releaseKeys();bzHeader(SET_win);if(!Setting_window())break;bzHelp();}
+            }
+        }else if((down&KEY_B)&&page==SD_list && strcmp(currentpath,"/")){
+            char old[MAX_path_len];strcpy(old,currentpath);
+            char *p=strrchr(currentpath,'/');
+            if(p)p[p==currentpath]=0;
+            refresh();sdpos=0;
+            for(u32 i=0;i<folder_total;i++)if(!strcmp(item(SD_list,i),strrchr(old,'/')+1))sdpos=i;
+        }else if((down&KEY_A)&&count){
+            char key[MAXPATH];
+            if(!full(key,page,*pos))continue;
+            if(page==SD_list && *pos<folder_total){
+                if(strlen(key)>=MAX_path_len || f_chdir(key)!=FR_OK){bzNotice("Cannot open folder","Check folder name and path");continue;}
+                strcpy(currentpath,key);sdpos=top=0;refresh();continue;
+            }
+            if(strcmp(key,pref.last)){strcpy(pref.last,key);persist();}
+            if(page==SD_list) {
+                int cart=installed(item(page,*pos));
+                if(cart>=0) {
+                    if(bzConfirm("Already installed","Go to this game in NOR?")){
+                        page=NOR_list;norpos=cart;top=0;
+                    }
+                    continue;
+                }
+                if(Check_file_type((char*)item(page,*pos))==255){
+                    bzNotice("Unsupported file","Choose a GBA, GB, GBC or NES file");continue;
+                }
+            }
+            if(demo)demoMenu(page,*pos);
+            else if(page==SD_list){
+                if(SD_list_MENU(0,*pos,0xbb)==2){page=NOR_list;top=0;}
+                refresh();
+                if(page==NOR_list){int i=installed(strrchr(key,'/')+1);norpos=i<0?0:i;}
+            }else{NOR_list_MENU(0,*pos);refresh();}
+        }
+again: releaseKeys();
+    }
+}

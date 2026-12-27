@@ -4,6 +4,8 @@
 #include "ezkernel.h"
 #include "draw.h"
 #include "lang.h"
+#include "breeze.h"
+extern u8 NOR_FAT_buffer[];
 extern FM_FILE_FS pFilename_buffer[];
 extern u32 game_total_SD, folder_total;
 extern u16 gl_auto_save_sel;
@@ -39,21 +41,16 @@ int __wrap_main(void) {
         pFilename_buffer[i].filesize = sizes[i]<<20;
     }
     gl_auto_save_sel=1;
-    unsigned row=5;
-    for (;;) {
-        DrawPic(gImage_SD,0,0,240,160,0,0,1);
-        Show_ICON_filename_SD(0,row,0);
-        Show_game_num(row+1,SD_list);
-        DrawHZText12("12:45:00",0,120,3,gl_color_text,1);
-        unsigned keys;
-        do { VBlankIntrWait(); scanKeys(); keys=keysDown(); }
-        while (!(keys & (KEY_UP|KEY_DOWN|KEY_R|KEY_L)));
-        if (keys & KEY_DOWN) row=(row+1)%10;
-        if (keys & KEY_UP) row=(row+9)%10;
-        if (keys & (KEY_R|KEY_L)) {
-            do { VBlankIntrWait(); scanKeys(); } while (keysHeld() & (KEY_L | KEY_R));
-            DrawPic(gImage_SET,0,0,240,160,0,0,1);
-            Setting_window();
-        }
+    bzDemo=1;
+    game_total_NOR=3;
+    for(unsigned i=0;i<3;i++){
+        unsigned slot=i==0?5:i==1?0:3;
+        strcpy(pNorFS[i].filename,names[slot]);
+        pNorFS[i].filesize=pFilename_buffer[slot].filesize;
+        pNorFS[i].rompage=64+64*i;
+        memset(NOR_FAT_buffer+i*64,255,sizes[slot]*8);
     }
+    bzSplash();
+    bzBrowser(1);
+    return 0;
 }

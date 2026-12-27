@@ -560,50 +560,17 @@ void make_mde_name(TCHAR*mdenamebuf,TCHAR* gamefilename)
 	mdenamebuf[len-1] = 'e';	
 }
 //------------------------------------------------------------------
-u8 Check_mde_file(TCHAR* gamefilename)
+u8 Check_mde_file(TCHAR *gamefilename)
 {
-	UINT  ret;
-	u32 find_the_mdefile;
-	u32 mdefilesize;
-	u32 res;
-	
-	TCHAR mdenamebuf[100];	
-	make_mde_name(mdenamebuf,gamefilename);
-	
-	res=f_chdir("/SAVER");
-	if(res == FR_OK)
-	{
-		res = f_open(&gfile,mdenamebuf, FA_OPEN_EXISTING);
-		
-		if(res == FR_OK)//have a old file
-		{
-			f_open(&gfile,mdenamebuf, FA_READ);
-			mdefilesize = f_size(&gfile);
-			f_read(&gfile, pReadCache, mdefilesize, &ret);
-			f_close(&gfile);
-			find_the_mdefile = 1;
-		}					
-		else
-		{
-			find_the_mdefile = 0;
-		}
-	}
-	else//cant fine folder
-	{
-		find_the_mdefile = 0;
-	}
-
-	if(find_the_mdefile)
-	{
-		//read
-		return (pReadCache[0]);
-	}
-	else
-	{
-		return 0;
-	}	
+    TCHAR path[100];
+    UINT n=0;
+    make_mde_name(path,gamefilename);
+    if(f_chdir("/SAVER")!=FR_OK || f_open(&gfile,path,FA_READ)!=FR_OK)return 0;
+    u8 mode=0;
+    int ok=f_read(&gfile,&mode,1,&n)==FR_OK && n==1 && mode<=5;
+    f_close(&gfile);
+    return ok?mode:0;
 }
-//------------------------------------------------------------------
 u8 Make_mde_file(TCHAR* gamefilename,u8 Save_num)
 {
 	u32 res;

@@ -87,11 +87,11 @@ const char en_init_error[]="Micro SD card initial error";
 const char en_power_off[]="Power off";
 const char en_init_ok[]="Micro SD card initial OK";
 const char en_Loading[]="Loading...";
-const char en_file_overflow[]="File overflow,load to NOR";
+const char en_file_overflow[]="Install in NOR";
 
-const char en_menu_btn[]="[B]CANCEL    [A]OK";
-const char en_writing[]="WRITING...";
-const char en_lastest_game[]="SELECT THE LASTEST";
+const char en_menu_btn[]="B Back     A OK";
+const char en_writing[]="Writing...";
+const char en_lastest_game[]="Select last game";
 
 const char en_time[]="     TIME";
 const char en_Mon[]="MON";
@@ -111,13 +111,13 @@ const char en_cheat[]="CHEAT";
 const char en_set_btn[]="SET";
 const char en_ok_btn[]=" OK";
 
-const char en_formatnor_info[]="SURE?about 4 mins";
+const char en_formatnor_info[]="Hold SELECT + START";
 
-const char en_check_sav[]="CHECKING SAV FILE";
-const char en_make_sav[] ="CREATING SAV FILE";
+const char en_check_sav[]="Checking save";
+const char en_make_sav[] ="Creating save";
 
 
-const char en_loading_game[]="LOADING GAME";
+const char en_loading_game[]="Loading game";
 
 const char en_LRSTART_help[]="Reset hotkey";
 const char en_LRSELECT_help[]="Cheat toggle";
@@ -130,15 +130,15 @@ const char en_online_manual[]="Online manual";
 
 const char en_error_0[]="Folder error";
 const char en_error_1[]="File error";
-const char en_error_2[]="SAVER error";
+const char en_error_2[]="Save folder";
 const char en_error_3[]="Save error";
-const char en_error_4[]="Read save error";
-const char en_error_5[]="Make save error";
+const char en_error_4[]="Load failed";
+const char en_error_5[]="Save failed";
 
 
 
-const char en_save_sav[]="Save sav?";
-const char en_save_ing[]="Sav...";
+const char en_save_sav[]="Back up save?";
+const char en_save_ing[]="Saving...";
 const char en_save[]="     SAVE";
 const char en_auto_save[]="AUTO SAVE";
 
@@ -149,11 +149,11 @@ const char en_modeB_LINK[]="LINK";
 
 
 
-const char en_NOR_full[]="NOR space not enough  ";
-const char en_save_loaded[]="Sav have been loaded";
-const char en_save_saved[]="Sav have been saved";
+const char en_NOR_full[]="Not enough NOR space";
+const char en_save_loaded[]="Save loaded";
+const char en_save_saved[]="Save backed up";
 const char en_file_exist[]="Overwrite file?";
-const char en_file_noexist[]="Cnt not find sav file";
+const char en_file_noexist[]="Save not found";
 
 const char en_NOR_FAT_use[]="NOR space use";
 const char en_NOR_FAT_use2[]="PRESS[START] to check space use";
@@ -161,17 +161,17 @@ const char en_NOR_FAT_use2[]="PRESS[START] to check space use";
 const char en_free[]="FREE:";
 
 const char *en_rom_menu[] = {
-	"WRITE TO NOR CLEAN",
-	"WRITE TO NOR ADDON",
-	"SAVE TYPE",
+	"Install clean",
+	"Install + add-ons",
+	"Save",
 	"CHEAT",
 };
 const char *en_nor_op[5]={
-	"DIRECT BOOT",
-	"DELETE",
-	"FORMAT ALL",
-	"LOAD SAV FILE",
-	"SAVE SAV FILE",
+	"Play game",
+	"Remove game",
+	"Format NOR",
+	"Load save to FRAM",
+	"Back up FRAM",
 };	
 
 //---------------------------------------------------------------------------------

@@ -26,12 +26,13 @@ void IWRAM_CODE Clear(u16 x, u16 y, u16 w, u16 h, u16 c, u8 isDrawDirect)
     hh = (y+h>160)?160:(y+h);
     ww  = (x+w>240)?(240-x):w;
 
-	//u16 tmp[240];
-	for(u32 i=0;i<240;i++)
-		((u16*)pReadCache)[i] = c;
-
-	for(yi=y; yi < hh; yi++)
-		dmaCopy(pReadCache,p+yi*240+x,ww*2);         
+    if (x >= 240 || !ww) return;
+    // Progress and dialogs may render while a complete game block is staged.
+    // Never use pReadCache as scratch for the fill source.
+    volatile u16 fill = c;
+    for (yi=y; yi<hh; ++yi) {
+        DMA_Copy(3, &fill, p + yi*240 + x, DMA_SRC_FIXED | DMA16 | ww);
+    }
 }
 //******************************************************************************
 void IWRAM_CODE ClearWithBG(u16* pbg,u16 x, u16 y, u16 w, u16 h, u8 isDrawDirect)

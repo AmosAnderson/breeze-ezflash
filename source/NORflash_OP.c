@@ -12,6 +12,7 @@
 #include "ezkernel.h"
 #include "draw.h"
 #include "lang.h"
+#include "breeze.h"
 #include "Ezcard_OP.h"
 #include "GBApatch.h"
 //#define DEBUG
@@ -101,8 +102,10 @@ void IWRAM_CODE Block_Erase(u32 blockAdd) //0x20000 BYTE pre block
 u32 IWRAM_CODE FormatNor(void)
 {
 	char msg[128];
-	sprintf(msg,"%s",gl_formatnor_info);
-	DrawHZText12(msg,0,60,90+13,gl_color_text,1);
+	Clear(9,46,222,70,BZ_PANEL,1);
+    bzText("Erase all NOR games?",17,56,BZ_ERR);
+    bzText("Hold Select and press Start",17,74,BZ_INK);
+    bzText("B  Cancel",17,94,BZ_MUTED);
 	
 	u32 blocknum;
 	
@@ -111,7 +114,7 @@ u32 IWRAM_CODE FormatNor(void)
 		delay(500);
 		scanKeys();
 		u16 keys = keysDown();
-		if (keys & KEY_A) {
+		if ((keys & KEY_START) && (keysHeld() & KEY_SELECT)) {
 			//Chip_Erase();
 			
 			for(blocknum=First_game_address;blocknum<NOR_end_address;blocknum+=0x20000)
@@ -402,11 +405,7 @@ u32 IWRAM_CODE Loadfile2NOR(TCHAR *filename, u32 NORaddress,u16 have_patch,u8 SA
 		{		
 			//DEBUG_printf("55");
 		
-			sprintf(msg,"%luMb/%luMb",(blocknum)/0x20000,filesize/0x20000);
-			Clear(70+54,160-15,100,15,gl_color_cheat_black,1);
-			DrawHZText12(msg,0,70+54,160-15,gl_color_text,1);
-			
-			
+            bzWriteProgress(blocknum,filesize);
 			u32 want = filesize - blocknum;
             if (want > 0x20000) want = 0x20000;
             if (f_read(&gfile, pReadCache, want, (UINT *)&ret) != FR_OK || ret != want) {
@@ -428,6 +427,7 @@ u32 IWRAM_CODE Loadfile2NOR(TCHAR *filename, u32 NORaddress,u16 have_patch,u8 SA
 			}
 			Block_Erase(blocknum + Write2Addr);	
 			WriteFlash_with64word(blocknum + Write2Addr,pReadCache,0x20000);
+            if(bzVerify() && !bzCompareBlock(blocknum+Write2Addr,pReadCache)){f_close(&gfile);return 4;}
 			
 
 		}
@@ -441,9 +441,11 @@ u32 IWRAM_CODE Loadfile2NOR(TCHAR *filename, u32 NORaddress,u16 have_patch,u8 SA
 				Block_Erase(blocknum+Write2Addr);
 				GBApatch_NOR((u32*)pReadCache,0x20000,blocknum);
 				WriteFlash_with64word(blocknum+Write2Addr,pReadCache,0x20000);
+                if(bzVerify() && !bzCompareBlock(blocknum+Write2Addr,pReadCache))return 4;
 			}
 		}
-		Save_NORgame_info((u16*)pNorFS, sizeof pNorFS);
+		bzWriteProgress(filesize,filesize);
+        Save_NORgame_info((u16*)pNorFS, sizeof pNorFS);
 		Save_NOR_FAT_info();
 		return 0;
 	}		
@@ -456,3 +458,18 @@ u32 IWRAM_CODE Loadfile2NOR(TCHAR *filename, u32 NORaddress,u16 have_patch,u8 SA
 	}
 }
 //-----------------------------------------------------------
+
+// Only RAM-resident functions may execute while the game bank is mapped.
+int IWRAM_CODE bzCompareBlock(u32 address,const u8 *buffer)
+{
+    u16 ime=REG_IME;
+    REG_IME=0;
+    SetRompage_MODE(gl_currentpage+((address>>23)<<12),SYSTEM_MODE_OS);
+    const volatile u16 *rom=(const volatile u16 *)(FlashBase_S98+(address&0x7fffff));
+    const u16 *expected=(const u16 *)buffer;
+    u32 i=0;
+    while(i<0x10000 && rom[i]==expected[i]) ++i;
+    SetRompage_MODE(gl_currentpage,SYSTEM_MODE_OS);
+    REG_IME=ime;
+    return i==0x10000;
+}

@@ -1,4 +1,4 @@
-"""Build the Air EN 1.06 T2 kernel-only update from the repository root."""
+"""Build the Breeze 0.6  /  T6 kernel-only update from the repository root."""
 from hashlib import sha256
 from pathlib import Path
 import subprocess
@@ -32,7 +32,7 @@ subprocess.run([sys.executable, "preview/build.py"], check=True)
 require(not Path("build/build.log").read_bytes().strip(), "Review build/build.log")
 code = bytearray(Path("build/air.gba").read_bytes())
 require(192 < len(code) < 0x100000 and code[:4] == bytes.fromhex("2e0000ea"), "Bad entry point or size")
-require(b"Air EN 1.06 T2" in code and b"Micro SD card initial error" in code, "Wrong build")
+require(b"Breeze 0.6  /  T6" in code and b"SD card error. Power off." in code, "Wrong build")
 # Same title, code and maker defaults as devkitPro gba_rules.
 code[4:160] = BOOT_FIELD
 code[160:178] = b"ezairkernel".ljust(12, b"\0") + b"000000"
@@ -41,6 +41,8 @@ require(code[178] == 0x96 and (sum(code[160:190]) + 25) % 256 == 0, "Bad header"
 # Preserve fixed graphics addresses and total length. Omit Chinese manual
 # and all FPGA configuration bytes, starting at cartridge address 0x08195000.
 require(len(image) == 0x1066A0, "Unexpected image length")
+from theme import resource
+image = resource(image)
 assets = bytes(0x2648) + image[0x2648:0x95000] + bytes([255]) * 0x716A0
 with TemporaryDirectory(dir="build") as folder:
     work = Path(folder)
@@ -50,7 +52,7 @@ with TemporaryDirectory(dir="build") as folder:
     package = (work / "ezairkernel.bin").read_bytes()
 require(package == code.ljust(0x100000, b"\0") + assets, "Linker output mismatch")
 require(len(package) == 0x2066A0, "Incorrect update length")
-dest = Path("release/Air-EN-1.06-T2")
+dest = Path("release/Breeze-0.6-T6")
 dest.mkdir(parents=True, exist_ok=True)
 target = dest / "ezairkernel.bin"
 require(not target.exists() or target.read_bytes() == package, "Existing release differs. Use a new version.")
