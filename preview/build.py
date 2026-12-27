@@ -4,8 +4,16 @@ base=P(__file__).resolve().parents[2]/'Air-tools'
 gcc=str(next(base.glob('xpack-*/bin/arm-none-eabi-gcc.exe')))
 lib=base/'libgba'
 crt=base/'devkitarm-crtls'
+profiles = [a for a in sys.argv[1:] if a in ('--b1','--s8','--lynx')]
+if len(profiles)>1: raise SystemExit('Choose one hardware profile')
+profile = profiles[0] if profiles else '--lynx'
+if profiles: sys.argv.remove(profile)
+lynx = profile=='--lynx'
+s8 = profile!='--b1'
+emu_test = sys.argv[1:] == ['emu-test']
+if emu_test: sys.argv.pop()
 if sys.argv[1:] and sys.argv[1:] not in (['preview'],['art-test'],['nor-test'],['save-test']):
- raise SystemExit('Choose preview, art-test, nor-test, save-test or no argument for hardware')
+ raise SystemExit('Choose emu-test, preview, art-test, nor-test, save-test or no argument for hardware')
 preview='preview' in sys.argv
 art_test='art-test' in sys.argv
 nor_test='nor-test' in sys.argv
@@ -19,6 +27,9 @@ def run(*a):
  return r.stdout.decode().strip()
 (out/'build.log').write_text('')
 flags=['-mcpu=arm7tdmi','-mthumb','-mthumb-interwork','-Os','-fcommon','-fstack-usage','-ffunction-sections','-fdata-sections','-I'+str(lib/'include'),'-Isource/ff16','-Isource']
+if lynx: flags.append('-DBREEZE_LYNX')
+if lynx and emu_test: flags.append('-DLYNX_TEST_BIOS')
+if s8: flags.append('-DBREEZE_S8')
 objs=[]
 for f in [crt/'gba_crt0.s']+list((lib/'src').glob('*.s'))+[lib/'src'/x for x in ['CpuSet.c','input.c','interrupt.c','IntrWait.c']]+[f for f in P('source').rglob('*') if f.suffix in ('.c','.s')]:
  o=out/(('lib_' if f.is_absolute() else '')+f.name+'.o')
@@ -36,7 +47,10 @@ if save_test:
  objs += [P('preview/save_test.c')]+['-Wl,--wrap='+f for f in 'main disk_read disk_write get_fattime SetRampage ReadSram WriteSram'.split()]
 if art_test:
  objs += [P('preview/art_test.c')]+['-Wl,--wrap='+f for f in 'main disk_read disk_write get_fattime rtc_enable rtc_gettime rtc_disenable'.split()]
-elf=out/('art-test.elf' if art_test else 'save-test.elf' if save_test else 'nor-test.elf' if nor_test else 'preview.elf' if preview else 'air.elf')
+if emu_test:
+ wraps = 'main disk_read disk_write get_fattime Check_NOR_flash Find_NOR_space Block_Erase WriteFlash_with64word bzVerify bzCompareBlock Save_NORgame_info Save_NOR_FAT_info'
+ objs += [P('preview/emu_test.c')]+['-Wl,--wrap='+f for f in wraps.split()]
+elf=out/('emu-test.elf' if emu_test else 'art-test.elf' if art_test else 'save-test.elf' if save_test else 'nor-test.elf' if nor_test else 'preview.elf' if preview else 'air.elf')
 run(gcc,*[f for f in flags if f != '-fstack-usage'],out/'heap.c','-Wl,--defsym=end=__end__','-specs='+str(spec),'-specs=nosys.specs','-Wl,-Map,'+str(elf.with_suffix('.map')),*objs,'-o',elf)
 symbols = run(gcc.replace('gcc.exe','nm.exe'),elf).splitlines()
 addresses = {r[2]:int(r[0],16) for line in symbols if len(r:=line.split())==3}
@@ -53,10 +67,10 @@ print(run(gcc.replace('gcc.exe','size.exe'),elf))
 
 if preview:
  data=bytearray((out/'demo.gba').read_bytes())
- data[0xa0:0xb0]=b'BREEZE T7   ' + b'APVE'
+ data[0xa0:0xb0]=b'BREEZE T9   ' + b'APVE'
  data[0xbd]=(-sum(data[0xa0:0xbd])-25)&255
  from theme import resource
  image=resource(P('image.bin').read_bytes())
  assert len(data)<0x100000
  data=data.ljust(0x100000,b'\xff')+bytes(0x2648)+image[0x2648:0x94450]
- P('preview/Breeze-T7.gba').write_bytes(data)
+ P('build/Breeze-T9.gba').write_bytes(data)

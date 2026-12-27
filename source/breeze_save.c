@@ -34,6 +34,17 @@ int bzSaveName(char *s,const char *game) {
     if (!ext || ext==s) return 0;
     if (!strcasecmp(ext,".gba")) strcpy(ext,".sav");
     else if (!strcasecmp(ext,".gb") || !strcasecmp(ext,".gbc") || !strcasecmp(ext,".nes")) strcpy(ext,".esv");
+#ifdef BREEZE_S8
+    // Retain the extension so the same title on GG and SMS has distinct saves.
+    else if (!strcasecmp(ext,".gg") || !strcasecmp(ext,".sms")
+#ifdef BREEZE_LYNX
+             || !strcasecmp(ext,".lnx")
+#endif
+    ) {
+        if (n>96) return 0;
+        strcpy(s+n,".esv");
+    }
+#endif
     else return 0;
     return valid(s);
 }

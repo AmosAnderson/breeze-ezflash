@@ -1,4 +1,4 @@
-"""Build the Breeze 0.7 / T7 kernel-only update from the repository root."""
+"""Build the Breeze 0.9 / T9 kernel-only update from the repository root."""
 from hashlib import sha256
 from pathlib import Path
 import subprocess
@@ -26,13 +26,24 @@ def checked_file(name, blob):
     return Path(name).resolve()
 
 
+if sys.argv[1:] not in ([], ["--b1"], ["--s8"], ["--lynx"]):
+    raise SystemExit("Usage: python preview/package.py [--b1 | --s8 | --lynx]")
+lynx = sys.argv[1:] in ([],["--lynx"])
+s8 = lynx or "--s8" in sys.argv
 linker = checked_file("Link_kernel_image.exe", "e03e7c0f9571af3a0c5ea12ccb4d72539bb1f12c")
 image = checked_file("image.bin", "5addb1bf45662cec6874b1ea38a983f63c439e99").read_bytes()
-subprocess.run([sys.executable, "preview/build.py"], check=True)
+subprocess.run([sys.executable, "preview/build.py", *sys.argv[1:]], check=True)
 require(not Path("build/build.log").read_bytes().strip(), "Review build/build.log")
 code = bytearray(Path("build/air.gba").read_bytes())
 require(192 < len(code) < 0x100000 and code[:4] == bytes.fromhex("2e0000ea"), "Bad entry point or size")
-require(b"Breeze 0.7 / T7" in code and b"SD card error. Power off." in code, "Wrong build")
+require((b"/BREEZE/EMU/s8gba.gba" in code)==s8, "Unexpected S8 profile")
+for path in (b"/BREEZE/EMU/lodjurgba.gba", b"/BREEZE/EMU/lynxboot.img"):
+    require((path in code)==lynx, "Unexpected Lynx profile")
+version = b"Breeze 0.9 / T9" if lynx else b"Breeze T9 / S8" if s8 else b"Breeze T9 / B1"
+for name in (b"pocketnes.gba", b"jagoombacolor.gba"):
+    require(b"/BREEZE/EMU/" + name in code, "Missing external emulator path")
+require(not any(tag in code for tag in (b"PocketNES 2013-", b"PocketNES 2020-", b"Jagoomba Color v")), "Embedded emulator found")
+require(version in code and b"SD card error. Power off." in code, "Wrong build")
 # Same title, code and maker defaults as devkitPro gba_rules.
 code[4:160] = BOOT_FIELD
 code[160:178] = b"ezairkernel".ljust(12, b"\0") + b"000000"
@@ -52,7 +63,7 @@ with TemporaryDirectory(dir="build") as folder:
     package = (work / "ezairkernel.bin").read_bytes()
 require(package == code.ljust(0x100000, b"\0") + assets, "Linker output mismatch")
 require(len(package) == 0x2066A0, "Incorrect update length")
-dest = Path("release/Breeze-0.7-T7")
+dest = Path("build/Breeze-0.9-T9" if lynx else "build/Breeze-T9-S8" if s8 else "build/Breeze-T9-B1")
 dest.mkdir(parents=True, exist_ok=True)
 target = dest / "ezairkernel.bin"
 require(not target.exists() or target.read_bytes() == package, "Existing release differs. Use a new version.")
@@ -60,4 +71,6 @@ target.write_bytes(package)
 require(target.read_bytes() == package, "Readback failed")
 digest = sha256(package).hexdigest()
 (dest / "SHA256.txt").write_text(digest + "  ezairkernel.bin\n", encoding="ascii")
+for path in map(Path, ("EMULATORS.md", "LICENSE", "Terminus-OFL.txt", "preview/check_emu.py")):
+    (dest / path.name).write_bytes(path.read_bytes())
 print(target, len(package), digest)

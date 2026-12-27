@@ -1,0 +1,3 @@
+# Exclude historical builds with bundled emulators from source archives.
+preview/*.gba export-ignore
+release/**/ezairkernel.bin export-ignore

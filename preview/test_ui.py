@@ -3,14 +3,14 @@ from PIL import Image
 import mgba
 from mgba import press, dll
 
-mgba.load(bytearray(Path('preview/Breeze-T7.gba').read_bytes()))
+mgba.load(bytearray(Path('build/Breeze-T9.gba').read_bytes()))
 def snap(name):
  data,w,h,pitch=mgba.frame
  fmt=mgba.fmt
  print(name,w,h,fmt)
  im=Image.frombytes('RGB',(w,h),data,'raw',['BGR;15','BGRX','BGR;16'][fmt],pitch)
  assert (w,h)==(240,160) and len(im.getcolors(100000))>=4
- im.resize((w*3,h*3),0).save('preview/'+name+'.png')
+ im.resize((w*3,h*3),0).save('build/'+name+'.png')
 for i in range(24):dll.retro_run()
 snap('Splash')
 for i in range(50):dll.retro_run()

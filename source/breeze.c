@@ -266,6 +266,13 @@ static void drawRow(int page,int row,int index,int active,int art,int scroll) {
     u16 bg=active?bzAccent:(row&1?RGB(2,4,7):BZ_BG);
     u16 fg=active?BZ_BG:BZ_INK;
     Clear(4,y+1,w,12,bg,1);Clear(6,y,w-4,14,bg,1);
+#ifdef BREEZE_S8
+#ifdef BREEZE_LYNX
+    if(type==6)type=2;
+#endif
+    if(type==4)type=2; // Handheld icon
+    if(type==5)type=3; // Console icon
+#endif
     icon(9,y+3,star?4:folder?0:page==NOR_list?5:type==3?3:type==1||type==2?2:1,
         active?BZ_BG:star?BZ_GOLD:folder?RGB(14,23,31):bzAccent);
     if((int)strlen(name)>columns && scroll>0) {
@@ -566,7 +573,13 @@ void bzBrowser(int demo) {
                     continue;
                 }
                 if(Check_file_type((char*)item(page,*pos))==255){
+#ifdef BREEZE_LYNX
+                    bzNotice("Unsupported file","GBA GB GBC NES GG SMS LNX");continue;
+#elif defined(BREEZE_S8)
+                    bzNotice("Unsupported file","Use GBA, GB, GBC, NES, GG or SMS");continue;
+#else
                     bzNotice("Unsupported file","Choose a GBA, GB, GBC or NES file");continue;
+#endif
                 }
             }
             if(demo)demoMenu(page,*pos);

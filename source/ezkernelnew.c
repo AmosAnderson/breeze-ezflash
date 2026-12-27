@@ -25,11 +25,6 @@
 #include "helpwindow.h"
 
 
-#include "jagoombacolor.h"
-#include "pocketnes.h"
-
-
-
 FM_FILE_FS pFilename_buffer[MAX_files]EWRAM_BSS;
 FM_NOR_FS pNorFS[MAX_NOR]EWRAM_BSS;
 FM_Folder_FS pFolder[MAX_folder]EWRAM_BSS;
@@ -369,132 +364,228 @@ void CheckSwitch(void)
 }
 //---------------------------------------------------------------------------------
 
+// Breeze T9 reads external emulators only during NOR installation.
+#ifdef BREEZE_LYNX
+enum { EMU_GG=4, EMU_SMS=5, EMU_LYNX=6, EMU_LAST=EMU_LYNX };
+#elif defined(BREEZE_S8)
+enum { EMU_GG=4, EMU_SMS=5, EMU_LAST=EMU_SMS };
+#else
+enum { EMU_LAST=3 };
+#endif
+static const char *emuPath(u32 type) {
+#ifdef BREEZE_LYNX
+    if (type==EMU_LYNX) return "/BREEZE/EMU/lodjurgba.gba";
+#endif
+#ifdef BREEZE_S8
+    if (type==EMU_GG || type==EMU_SMS) return "/BREEZE/EMU/s8gba.gba";
+#endif
+    return type == 3 ? "/BREEZE/EMU/pocketnes.gba" : "/BREEZE/EMU/jagoombacolor.gba";
+}
+
+static int readExact(FIL *file, u8 *dst, u32 count) {
+    UINT got;
+    return f_read(file,dst,count,&got)==FR_OK && got==count;
+}
+
+#ifdef BREEZE_LYNX
+#define LYNX_BIOS "/BREEZE/EMU/lynxboot.img"
+enum { LYNX_PREFIX=64+512+64 };
+
+static void lynxRecord(u8 *dst,u32 size,int bios,const char *name) {
+    memset(dst,0,64);
+    memcpy(dst,"ALX\x1a",4);
+    memcpy(dst+4,&size,4);
+    dst[16]=bios;
+    for (unsigned i=0;i<31 && name[i];i++) {
+        u8 ch=name[i];
+        dst[32+i]=(ch>=32 && ch<=126) ? ch : '_';
+    }
+}
+
+// Validate both inputs before reserving NOR. Rewind to retain the LNX header.
+static u32 prepareLynx(FIL *game,const char *name,u8 *h,u32 size) {
+    if (size<64) return 10;
+    if (!readExact(game,h,64) || f_lseek(game,0)!=FR_OK) return 1;
+    u32 page=h[4]+256*h[5];
+    if (memcmp(h,"LYNX",4) || h[6] || h[7] || h[8]!=1 || h[9] ||
+        h[58]>2 || h[59] || size!=64+256*page ||
+        (page!=256 && page!=512 && page!=1024 && page!=2048)) return 10;
+    FIL boot;
+    FRESULT opened=f_open(&boot,LYNX_BIOS,FA_READ);
+    if (opened!=FR_OK) return opened==FR_NO_FILE || opened==FR_NO_PATH ? 11 : 1;
+    int ok=f_size(&boot)==512 && readExact(&boot,h+64,512);
+    f_close(&boot);
+#ifdef LYNX_TEST_BIOS
+    const u32 expected=0x1c613576; // FAT16 fixture only
+#else
+    const u32 expected=0x0d973c9d;
+#endif
+    if (!ok || crc32(h+64,512)!=expected) return 12;
+    lynxRecord(h,512,1,"lynxboot.img");
+    lynxRecord(h+576,size,0,name);
+    return 0;
+}
+#endif
+
+static const char *emuCode(u32 type) {
+#ifdef BREEZE_LYNX
+    if (type==EMU_LYNX) return "LODE";
+#endif
+#ifdef BREEZE_S8
+    if (type==EMU_GG || type==EMU_SMS) return "S8GE";
+#endif
+    return type==3 ? "PNES" : "GMBC";
+}
+
+// Structural checks only. A plausible cartridge header cannot establish
+// that the executable is safe or implements the required append format.
+static int validEmuHeader(u8 *h,u32 size,u32 type) {
+    // ARM B at offset zero, PC = 8. Negative offsets cannot reach the body.
+    u32 entry=8+4*(h[0] | (h[1]<<8) | (h[2]<<16));
+    if (h[3]!=0xea || entry<0xc0 || entry>=size || h[0xb2]!=0x96 ||
+        memcmp(h+0xac,emuCode(type),4) || crc32(h+4,156)!=0xd0beb55e) return 0;
+    unsigned sum=0x19;
+    for (unsigned i=0xa0;i<=0xbd;i++) sum+=h[i];
+    return !(sum&255);
+}
+
+static int readEmulator(FIL *file,u32 type,u32 *tailCRC) {
+    const u32 block=MAX_pReadCache_size;
+    FSIZE_t size=f_size(file);
+    if (size<0xc4 || size>2*block || (size&3)) return 0;
+    // Preflight the entire file before NOR allocation. Check a second block
+    // against this read on reuse, without requiring a preapproved build.
+    if (size>block) {
+        if (f_lseek(file,block)!=FR_OK || !readExact(file,pReadCache,size-block)) return 0;
+        *tailCRC=crc32(pReadCache,size-block);
+        if (f_lseek(file,0)!=FR_OK) return 0;
+    }
+    if (!readExact(file,pReadCache,size>block ? block : size) ||
+        !validEmuHeader(pReadCache,size,type)) return 0;
+
+    // Only the two known PocketNES builds need the in-memory Air RTC patch.
+    u32 rtc;
+    if (type!=3) return 1;
+    if (size==85048 && crc32(pReadCache,size)==0xd2070c1f) rtc=0x1ea0;
+    else if (size==143220 && *tailCRC==0xf826bdf4 &&
+             crc32(pReadCache,block)==0x06ac0e1f) rtc=0xcf3c;
+    else return 1;
+    pReadCache[rtc]=0xc0;
+    pReadCache[rtc+1]=0x46;
+    return 1;
+}
+
+static int IWRAM_CODE programEmuBlock(u32 address) {
+    Block_Erase(address);
+    WriteFlash_with64word(address,pReadCache,MAX_pReadCache_size);
+    return !bzVerify() || bzCompareBlock(address,pReadCache);
+}
+
 u32 IWRAM_CODE LoadEMU2NOR(TCHAR *filename, u32 NORaddress,u32 is_EMU)
 {
-	UINT  ret;
-	u32 filesize;
-	u32 res;
-	u32 blocknum;
-	char msg[20];
-	
-	u32 Address;
-	vu16 page=0;
-	//SetPSRampage(page);
-	u32 readsize;
-	FM_NOR_FS tmpNorFS = {0};
-	char temp[50];
-	
-	u32 fileneedsize;
-	
-	u32 rom_start_address=0;
-	
-	Clear(60,160-15,120,15,gl_color_cheat_black,1);
-	DrawHZText12(gl_writing,0,78,160-15,gl_color_text,1);
-	
-	res = f_open(&gfile, filename, FA_READ);
-	if(res == FR_OK)
-	{
-		filesize = f_size(&gfile);	
-		
-		if(is_EMU<3) 		
-			fileneedsize = jagoombacolor_gba_size;//((((jagoombacolor_gba_size+filesize+0x7FFFF)/0x80000)*0x80000));
-		else 	
-			fileneedsize = pocketnes_gba_size;//((((pocketnes_gba_size+filesize+0x7FFFF)/0x80000)*0x80000));
-	}	
-	else 
-		return 1;
-		
-	if (!filesize || f_size(&gfile) > 0x4000000 || strlen(filename) >= sizeof tmpNorFS.filename) {
-        f_close(&gfile);
+    FM_NOR_FS entry = {0};
+    FIL core;
+    if (is_EMU<1 || is_EMU>EMU_LAST || strlen(filename)>=sizeof entry.filename) return 1;
+#ifdef BREEZE_S8
+    if (is_EMU>=EMU_GG && strlen(filename)>96) return 8;
+#endif
+    FRESULT opened=f_open(&core,emuPath(is_EMU),FA_READ);
+    if (opened!=FR_OK) return opened==FR_NO_FILE || opened==FR_NO_PATH ? 6 : 1;
+    u32 tailCRC=0;
+    if (!readEmulator(&core,is_EMU,&tailCRC)) {
+        f_close(&core);
+        return 7;
+    }
+    if (f_open(&gfile,filename,FA_READ)!=FR_OK) {
+        f_close(&core);
         return 1;
     }
-    if (is_EMU == 3) fileneedsize += 0x30;
-    fileneedsize = (fileneedsize + filesize + 0x3ffff) & ~0x3ffff;
-
-
-	if (!Check_NOR_flash()) { f_close(&gfile); return 3; }
-	u32 Write2Addr = Find_NOR_space(fileneedsize);
-	if (!Write2Addr) { f_close(&gfile); return 2; }
-			
-	switch(is_EMU)
-	{
-		case 1://gbc
-		case 2://gb	
-					for(int readcount = 0;readcount<jagoombacolor_gba_size;readcount+=2)
-					{
-						u16 read_vel  = *(u16*)(jagoombacolor_gba + readcount); 		
-						*(u16*)(pReadCache+readcount) = read_vel;			
-					}
-			
-			rom_start_address = jagoombacolor_gba_size;
-			memcpy(tmpNorFS.gamename,"GOOMBA COLORGMBC",0x10);				
-			break;
-		case 3://nes
-			dmaCopy((void*)pocketnes_gba,pReadCache, pocketnes_gba_size);
-			rom_start_address = pocketnes_gba_size+0x30;
-			memcpy(tmpNorFS.gamename,"PocketNES",0x9);
-			*(vu32*)Tempbuff = 0x45564153;
-			*((vu32*)Tempbuff+1) = 0x0;
-			dmaCopy((void*)Tempbuff,pReadCache + rom_start_address -0x30, 0x8);				
-			*(vu32*)Tempbuff = filesize;
-			dmaCopy((void*)Tempbuff,pReadCache + rom_start_address -0x10, 0x4);
-			
-			*(vu32*)Tempbuff = 0x709346c0;//usr rtc
-			dmaCopy((void*)Tempbuff,pReadCache + 0x1EA0, 0x4);						
-			break;
-		default:
-			break;	
-	}
-
-	{		 		 
-		tmpNorFS.rompage = Write2Addr >> 17;
-		tmpNorFS.filesize = fileneedsize;
-		tmpNorFS.have_patch = 0;
-		tmpNorFS.is_64MBrom = 0;
-		tmpNorFS.savemode = 0xee;
-		tmpNorFS.reserved1 = is_EMU;
-		
-		sprintf(tmpNorFS.filename,"%s",filename);
-		dmaCopy(&tmpNorFS,&pNorFS[game_total_NOR], sizeof(FM_NOR_FS));
-			
-		readsize = 0x20000 - rom_start_address;
-        if (readsize > filesize) readsize = filesize;
-        if (f_lseek(&gfile, 0) != FR_OK ||
-            f_read(&gfile, pReadCache + rom_start_address, readsize, &ret) != FR_OK || ret != readsize) {
-            f_close(&gfile);
-            return 1;
+    u32 result=1, reserved=0, address=0;
+    if (!f_size(&gfile)) goto done;
+    if (f_size(&gfile)>0x2000000) { result=13; goto done; }
+    u32 size=f_size(&gfile), prefix=f_size(&core);
+    // Keep the append records separate so they can cross block boundaries.
+#ifdef BREEZE_LYNX
+    u8 header[LYNX_PREFIX];
+#else
+    u8 header[64];
+#endif
+    u32 extra=0;
+    memcpy(entry.gamename,pReadCache+0xa0,16);
+    if (is_EMU==3) {
+        extra=48;
+        memset(header,0,extra);
+        memcpy(header,"SAVE",4);
+        memcpy(header+32,&size,4);
+        memset(entry.gamename,0,16);
+        memcpy(entry.gamename,"PocketNES",9);
+#ifdef BREEZE_LYNX
+    } else if (is_EMU==EMU_LYNX) {
+        u32 error=prepareLynx(&gfile,filename,header,size);
+        if (error) { result=error; goto done; }
+        extra=LYNX_PREFIX;
+#endif
+#ifdef BREEZE_S8
+    } else if (is_EMU==EMU_GG || is_EMU==EMU_SMS) {
+        if (size<8192 || size>0x200000 || (size&3)) { result=9; goto done; }
+        extra=64;
+        memset(header,0,extra);
+        memcpy(header,"SMS\x1a",4);
+        memcpy(header+4,&size,4);
+        header[8]=(is_EMU==EMU_GG ? 4 : 0);
+        for (unsigned i=0;i<31 && filename[i];i++) {
+            u8 ch=filename[i];
+            header[32+i]=(ch>=32 && ch<=126) ? ch : '_';
         }
-        memset(pReadCache + rom_start_address + readsize, 0xff, 0x20000 - rom_start_address - readsize);
+#endif
+    } else {
+        memcpy(entry.gamename,"GOOMBA COLORGMBC",16);
+    }
+    u32 total=prefix+extra+size;
+    if (total>0x2000000) { result=13; goto done; }
+    u32 allocation=(total+0x3ffff)&~0x3ffff;
+    if (!Check_NOR_flash()) { result=3; goto done; }
+    address=Find_NOR_space(allocation);
+    if (!address) { result=2; goto done; }
+    reserved=allocation/MAX_pReadCache_size;
 
-        bzWriteProgress(0,filesize);
-		Block_Erase(Write2Addr);//≤‚ ‘0
-		WriteFlash_with64word(Write2Addr,pReadCache,0x20000);
-        if(bzVerify() && !bzCompareBlock(Write2Addr,pReadCache)){f_close(&gfile);return 4;}
-        bzWriteProgress(readsize,filesize);
-
-		blocknum = 0x20000;
-		for(u32 readaddress=readsize;readaddress<filesize;readaddress+=0x20000)
-		{		
-
-			u32 want = filesize - readaddress;
-            if (want > 0x20000) want = 0x20000;
-            if (f_read(&gfile, pReadCache, want, &ret) != FR_OK || ret != want) {
-                f_close(&gfile);
-                return 1;
-            }
-            if (want < 0x20000) memset(pReadCache + want, 0xff, 0x20000 - want);
-
-			Block_Erase(Write2Addr+blocknum);
-			WriteFlash_with64word(Write2Addr+blocknum,pReadCache,0x20000);
-            if(bzVerify() && !bzCompareBlock(Write2Addr+blocknum,pReadCache)){f_close(&gfile);return 4;}
-            bzWriteProgress(readaddress+want,filesize);
-			blocknum += 0x20000;
-		}
-		f_close(&gfile);
-		Save_NORgame_info((u16*)pNorFS, sizeof pNorFS);
-		Save_NOR_FAT_info();
-		return 0;
-	}
+    const u32 block=MAX_pReadCache_size;
+    bzWriteProgress(0,size);
+    u32 pos=0, sent=0;
+    for (u32 offset=0;offset<total;offset+=block) {
+        u32 used=prefix>block ? block : prefix;
+        if (offset && used && (!readExact(&core,pReadCache,used) ||
+                               crc32(pReadCache,used)!=tailCRC)) goto done;
+        prefix-=used;
+        u32 part=extra-sent;
+        if (part>block-used) part=block-used;
+        if (part) memcpy(pReadCache+used,header+sent,part);
+        sent+=part;
+        used+=part;
+        u32 want=block-used;
+        if (want>size-pos) want=size-pos;
+        if (want && !readExact(&gfile,pReadCache+used,want)) goto done;
+        used+=want;
+        if (used<block) memset(pReadCache+used,0xff,block-used);
+        if (!programEmuBlock(address+offset)) { result=4; goto done; }
+        pos+=want;
+        bzWriteProgress(pos,size);
+    }
+    entry.rompage=address>>17;
+    entry.filesize=allocation;
+    entry.savemode=0xee;
+    entry.reserved1=is_EMU;
+    strcpy(entry.filename,filename);
+    pNorFS[game_total_NOR]=entry;
+    Save_NORgame_info((u16*)pNorFS,sizeof pNorFS);
+    Save_NOR_FAT_info();
+    result=0;
+done:
+    if (result && reserved)
+        memset(NOR_FAT_buffer+((address-First_game_address)>>17),0,reserved);
+    f_close(&gfile);
+    f_close(&core);
+    return result;
 }
 //---------------------------------------------------------------------------------
 extern u16 SET_info_buffer [0x200]EWRAM_BSS;
@@ -602,6 +693,13 @@ u32 Check_file_type(TCHAR *s) {
         if(!strcasecmp(ext,".gbc"))return 1;
         if(!strcasecmp(ext,".gb"))return 2;
         if(!strcasecmp(ext,".nes"))return 3;
+#ifdef BREEZE_LYNX
+        if(!strcasecmp(ext,".lnx"))return EMU_LYNX;
+#endif
+#ifdef BREEZE_S8
+        if(!strcasecmp(ext,".gg"))return EMU_GG;
+        if(!strcasecmp(ext,".sms"))return EMU_SMS;
+#endif
     }
     return 255;
 }
@@ -1130,6 +1228,20 @@ re_show_menu:
 	  FAT_table_buffer[0x1F4/4] = SET_PARAMETER_MODE;
 		Send_FATbuffer(FAT_table_buffer,1);	
 		res=LoadEMU2NOR(pfilename,gl_norOffset,is_EMU);
+#ifdef BREEZE_LYNX
+                if (res==10) { bzNotice("Unsupported Lynx ROM","Use single-bank LNX v1"); return 0; }
+                if (res==11) { bzNotice("Missing Lynx BIOS",LYNX_BIOS); return 0; }
+                if (res==12) { bzNotice("Check Lynx BIOS",LYNX_BIOS); return 0; }
+#endif
+#ifdef BREEZE_S8
+                if (res==8) { bzNotice("Shorten game filename","Maximum 96 bytes with extension"); return 0; }
+                if (res==9) { bzNotice("Check Sega ROM","Use raw 8 KiB to 2 MiB files"); return 0; }
+#endif
+                if (res==13) { bzNotice("Image too large","32 MiB including emulator"); return 0; }
+                if (res==6 || res==7) {
+                    bzNotice(res==6 ? "Emulator missing" : "Check emulator file",emuPath(is_EMU));
+                    return 0;
+                }
                 if (res && res != 2) { Show_NOR_error(res); return 0; }
 		if(res==2)
 		{

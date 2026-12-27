@@ -8,6 +8,56 @@ the vendor's FW5 migration.
 Dates follow the first recorded build or source commit. Each comparison
 links to the full changes, including tools, tests and packaging.
 
+## Breeze 0.9 / T9 (local test build)
+
+- Enabled all four [external emulators](EMULATORS.md) by default.
+- Replaced binary allowlists with GBA entry, boot field, fixed byte, game
+  code, header checksum, size and alignment checks. Added a Python checker.
+- Kept exact matching for two legacy PocketNES RTC patches and the Lynx BIOS.
+- Allowed append records to span blocks and limited the final image to
+  32 MiB. Retained write verification and failure cleanup.
+
+## Breeze T8 / Lynx B2 (local experiment)
+
+- Accept LodjurGBA B2 with animated startup text and retain B1 support.
+- Keep B2 packages separate from the original Lynx test build.
+
+## Breeze T8 / Lynx (local experiment)
+
+- Added single-bank LNX v1 installs with separate LodjurGBA B1 and Lynx BIOS files.
+- Check the emulator, BIOS and cartridge layout before reserving NOR space.
+- Retained S8 and B1 support. Lynx EEPROM saves remain unsupported.
+
+## Breeze T8 / S8 (local experiment)
+
+- Added Game Gear and Master System to the optional [S8 profile](EMULATORS.md).
+  Both systems use the separate breeze-s8gba B1 build.
+- Retained the platform extension in Sega save names to prevent collisions.
+- Passed 28 Sega loader cases plus 41 existing loader cases in mGBA.
+  Hardware tests are pending. T8 and T8 / B1 package hashes are unchanged.
+
+## Breeze 0.8 / T8 (unreleased)
+
+**Experimental build for Air FW5.** Physical testing and compatibility
+with older emulator saves and save states are pending.
+
+- Load PocketNES and Jagoomba Color from `/BREEZE/EMU/` during installation.
+  Removed both embedded emulator headers from the current source tree.
+  Native GBA games and previous NOR installs require no extra files.
+- Support Air's PocketNES 2013 and Jagoomba Color v0.5 builds, plus the
+  full PocketNES 2020 cartridge build. Handle the larger emulator across
+  two 128 KiB blocks and apply the matching RTC adjustment in RAM.
+- Check emulator size and CRC32 before erasing NOR. Show the expected
+  SD path if the emulator is missing or fails validation.
+- Build the preview and kernel under `build/` to preserve T7 artifacts.
+  Exclude historical preview and release binaries from new Git archives.
+- Passed 21 simulated loader cases including the optional 2013 build,
+  two synthetic NES color checks and the existing UI, accent, artwork,
+  save, NOR and cheat tests.
+
+See the [migration and troubleshooting guide](EMULATORS.md) and
+[loader implementation and tests](preview/README.md#external-emulator-loader).
+
 ## Breeze 0.7 / T7 — 27 December 2026
 
 [Changes since T6.2](https://github.com/AmosAnderson/breeze-ezflash/compare/8f9ddbbe7e459bc94cd0e1168499b18820b1f1f5...88bb21e35c0a4b41ea5b3c0ac0c360aa28af6048) · [Release and test plan](release/Breeze-0.7-T7/RELEASE.md) · [Installation](release/Breeze-0.7-T7/INSTALL.txt)

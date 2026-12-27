@@ -1,9 +1,10 @@
-# Breeze 0.7 / T7
+# Breeze 0.9 / T9 local tests
 
-Open Breeze-T7.gba in mGBA. This is a sample library with simulated
-cartridge actions. Preferences reset when the preview restarts. Download
-the packaged kernel from [GitHub Releases](https://github.com/AmosAnderson/breeze-ezflash/releases/tag/v0.7).
-Local builds write ezairkernel.bin to release/Breeze-0.7-T7.
+Open build/Breeze-T9.gba in mGBA after building the preview. It uses a
+sample library and simulated cartridge actions. Local updates go to
+build/Breeze-0.9-T9. See [external emulator setup](../EMULATORS.md).
+
+## Build and run the standard tests
 
 From the repository root with Python 3.12 and Pillow installed, run
 
@@ -31,7 +32,7 @@ the shared UI with in-memory settings, a sample game list and simulated
 game actions. Select shows a sample image based on the Breeze splash.
 
 The accent test compares all pixels across ten screens in each theme.
-It also captures Accents-T7.png from mGBA. The columns show Lagoon,
+It also captures build/Accents-T9.png from mGBA. The columns show Lagoon,
 Mint and Sunrise from left to right. The header strips and paired
 highlight colors come from theme.py. The splash appears before settings
 load from the SD card and keeps the original Lagoon colors.
@@ -46,3 +47,87 @@ UI graphics come from theme.py with the stock manual QR code.
 The font data is a subset of ter-u12n.bdf from
 https://github.com/adafruit/circuitpython/blob/main/tools/fonts/ter-u12n.bdf
 with the license in ../Terminus-OFL.txt. File paths still use FatFs CP936.
+
+## External emulator loader
+
+The [T9 guide](../EMULATORS.md) covers the filenames, GBA header contract,
+byte layouts, game limits, save paths and legacy PocketNES RTC behavior.
+The default build includes NES, GB, GBC, Game Gear, Master System and Lynx.
+`--lynx` selects the same build. For smaller configurations, `--s8` omits
+Lynx and `--b1` includes only NES, GB and GBC. All use structural checks.
+Reduced packages go to `build/Breeze-T9-S8/` and `build/Breeze-T9-B1/`.
+Older T8 files already on disk keep the original validation behavior.
+
+### Installation path
+
+[Check_file_type and LoadEMU2NOR](../source/ezkernelnew.c) select the
+absolute emulator path from the game extension. Native GBA uses its own
+installer. The game opens relative to the current SD folder.
+
+1. `readEmulator` preflights up to two 128 KiB blocks using one buffer.
+   It reads the optional tail first and records its CRC32, rewinds and
+   reads the first block. `validEmuHeader` checks the header. Only matching
+   legacy PocketNES images receive an RTC patch in that first block.
+2. The loader constructs the append records separately. It validates the
+   game and any required BIOS before requesting space. The 32 MiB limit
+   covers all executable bytes, records, boot data and game bytes.
+3. [Find_NOR_space](../source/NORflash_OP.c) reserves a contiguous run.
+   Each block holds remaining executable bytes, as much of the records as
+   fits and then game data. The loader rechecks any reread tail against
+   the original read. It handles exact block ends and split records.
+4. `programEmuBlock` erases, writes and optionally verifies each block.
+   Only after the last block succeeds does the kernel commit the directory
+   and allocation map. On failure it releases the in-memory reservation.
+   Already programmed blocks may have changed.
+5. [bzSaveName](../source/breeze_save.c) computes save names separately.
+   The installed game keeps the emulator that was used at install time.
+
+### Tests
+
+Run with assertions enabled from the kernel checkout. Substitute folders
+containing your own binaries. The `--lynx` test includes all four emulators.
+The second invocation tests legacy images using a 2020 PocketNES and
+Jagoomba Color folder and an optional separate 2013 PocketNES file.
+
+```powershell
+python preview/build.py emu-test
+python preview/test_emu.py --lynx ../Air-tools/Breeze-Lynx-B2-SD/BREEZE/EMU
+python preview/test_emu.py ../Air-tools/Breeze-SD/BREEZE/EMU ../Air-tools/T7-embedded-backup/pocketnes-2013.gba
+python preview/package.py
+```
+
+For Sega without Lynx, pass `--s8` to both the test build and test runner.
+For NES and GB only, use `--b1` on the test build and omit profile flags
+on the runner. Use known working input carts for the NROM screen tests.
+
+[test_emu.py](test_emu.py) makes a read-only FAT16 fixture, constructs an
+independent expected image and checks [check_emu.py](check_emu.py) against
+the production loader. [emu_test.c](emu_test.c) simulates reads and NOR
+operations in mGBA. The Lynx fixture substitutes a synthetic 512-byte pattern
+with CRC32 `1C613576` only for the test executable. Hardware requires the
+real BIOS checksum. Never put a test executable on the card.
+
+Tests cover code and checksum mismatches, boot field and entry errors,
+custom builds, RTC patch selection, both block edges, split records,
+the 256 KiB limit, image overflow, BIOS errors, a changed tail, insufficient
+space and failed verification. Test harnesses compare programmed bytes
+including padding and check that failed installs leave no new directory
+entry. Two NROM programs check screen colors. Synthetic changes to binary
+length test placement only. They do not prove those variants will run.
+
+On FW5 hardware, use backed-up saves and unique game names. Test launching,
+input, audio, clock behavior, saves after power cycling and switching
+between already installed and newly installed games. These checks remain
+separate from desktop tests.
+
+### Packaging
+
+[package.py](package.py) verifies the selected profile, checks for known
+embedded emulator strings, rebuilds the kernel and checks the linker output.
+It includes `ezairkernel.bin`, `SHA256.txt`, `EMULATORS.md`, `check_emu.py`
+and license notices. Put only `ezairkernel.bin` at the card root.
+
+Keep emulator and BIOS files out of kernel packages. The
+[export rules](../.gitattributes) exclude historical preview and release
+binaries from new Git archives. Earlier releases and repository history
+can still contain copies.
