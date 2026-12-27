@@ -21,7 +21,7 @@ Only `ezairkernel.bin` goes on the card.
 
 ## First cartridge test
 
-1. Verify the extracted binary. In PowerShell, run `Get-FileHash .\ezairkernel.bin -Algorithm SHA256` and compare it with [SHA256.txt](SHA256.txt).
+1. Verify the extracted binary. In PowerShell, run `certutil.exe -hashfile ezairkernel.bin SHA256` and compare it with [SHA256.txt](SHA256.txt).
 2. Follow [INSTALL.txt](INSTALL.txt). Confirm **Breeze 0.7 / T7** and **FW5** in Help. Check artwork and your saved accent.
 3. Compare the NOR list with T6.2 before writing anything. Stop on missing entries or a map error. Avoid formatting NOR.
 4. Use a game with disposable progress and a unique filename. Save twice in separate sessions, letting Breeze finish each backup. Restore slot 1, relaunch in Mode A and check the earlier progress. Restore slot 1 again to return to the later save.
