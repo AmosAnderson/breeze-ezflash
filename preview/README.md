@@ -1,8 +1,9 @@
 # Breeze 0.7 / T7
 
 Open Breeze-T7.gba in mGBA. This is a sample library with simulated
-cartridge actions. Preferences reset when the preview restarts. The actual
-kernel update and its usage guide are in release/Breeze-0.7-T7.
+cartridge actions. Preferences reset when the preview restarts. Download
+the packaged kernel from [GitHub Releases](https://github.com/AmosAnderson/breeze-ezflash/releases/tag/v0.7).
+Local builds write ezairkernel.bin to release/Breeze-0.7-T7.
 
 From the repository root with Python 3.12 and Pillow installed, run
 

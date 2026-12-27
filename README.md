@@ -4,7 +4,9 @@
 
 See the [version history and changelog](CHANGELOG.md) for custom kernel changes since the official Air 1.06 baseline.
 
-[Release ZIP](release/Breeze-0.7-T7.zip) | [Changes and test plan](release/Breeze-0.7-T7/RELEASE.md) | [Setup and rollback](release/Breeze-0.7-T7/INSTALL.txt) | [T6.2 backup](release/Breeze-0.6.2-T6.2.zip)
+[Download T7 prerelease](https://github.com/AmosAnderson/breeze-ezflash/releases/download/v0.7/Breeze-0.7-T7.zip) | [Changes and test plan](release/Breeze-0.7-T7/RELEASE.md) | [Setup and rollback](release/Breeze-0.7-T7/INSTALL.txt) | [T6.2 backup](https://github.com/AmosAnderson/breeze-ezflash/releases/download/v0.6.2/Breeze-0.6.2-T6.2.zip)
+
+On [GitHub Releases](https://github.com/AmosAnderson/breeze-ezflash/releases), choose the attached Breeze ZIP for your version. The source archives omit the packaged kernel.
 
 Use the [Breeze build and test instructions](preview/README.md) for this version.
 The original vendor instructions below omit the Breeze artwork.
