@@ -43,9 +43,12 @@ card[510:516]=bytes([85,170,248,255,255,255])
 rom=Path('build/save-test.gba').read_bytes().ljust(0x100000,bytes([255]))+card
 buf=create_string_buffer(rom)
 assert dll.retro_load_game(byref(Info(b'save.gba',addressof(buf),len(rom),None)))
-for i in range(600):dll.retro_run()
-result,step=struct.unpack('<II',string_at(dll.retro_get_memory_data(3)+0x14000,8))
-print("Save test",hex(result),"step",step)
-assert result==0x53415645
+result_addr=dll.retro_get_memory_data(3)+0x14000
+for i in range(5000):
+ dll.retro_run()
+ if c_uint32.from_address(result_addr).value==0x53415645:break
+result,step,allocated,line=struct.unpack('<IIII',string_at(result_addr,16))
+print("Save test",hex(result),"step",step,"frames",i+1)
+assert result==0x53415645, f"save_test.c:{line} ({allocated} sectors)"
 dll.retro_unload_game()
 dll.retro_deinit()

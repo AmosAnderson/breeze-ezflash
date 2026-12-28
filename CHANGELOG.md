@@ -8,6 +8,24 @@ the vendor's FW5 migration.
 Dates follow the first recorded build or source commit. Each comparison
 links to the full changes, including tools, tests and packaging.
 
+## Breeze 0.11 / T11 (local test build)
+
+- Publish verified saves before rotating backups. Keep interrupted files,
+  protect FAT aliases, confirm ambiguous legacy ownership, verify SRAM
+  banks and check restore sizes against the game.
+- Validate both NOR directory copies and synchronize legacy Mode B
+  settings on repair. Refuse ambiguous extents, allocate even page pairs,
+  clear all padding and allow an interrupted erase to be retried.
+- Keep native startup stack values, verify the IRQ table row against the
+  actual game and clear the BIOS boot selector on a shortcut reset.
+- Revert rejected settings, calculate the weekday automatically and page
+  through large SD folders. Show complete names at confirmation and
+  disable unavailable favorite and restore actions.
+- Match setup instructions and the file checker to each kernel profile.
+  Document LodjurGBA B3 saving, legacy migration and recovery.
+- Complete old-kernel backups and copy all of SAVER before upgrading.
+  Tests use mGBA and simulated storage. Physical FW5 testing is pending.
+
 ## Breeze 0.10 / T10 (local test build)
 
 - Check save sizes before loading, separate emulator save names, offer a

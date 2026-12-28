@@ -9,6 +9,7 @@
 #include "GBApatch.h"
 #include "gba_nes_patch.h"
 #include "ezkernel.h"
+#include "breeze.h"
 #include "reset_table.h"
 #include "lang.h"
 #include "showcht.h"
@@ -36,7 +37,6 @@ extern ST_entry pCHEAT[];
 #define PATCH_RESERVE 0x2000u
 #define PATCH_LIMIT 0x2000000u
 
-u32 spend_address;
 //------------------------------------------------------------------
 void Write(u32 romaddress, const u8* buffer, u32 size)
 {
@@ -210,35 +210,92 @@ bool PatchNes(u32 *Data)
   return res;
 }
 //---------------------------------------------------------------------------------
-// Table entries are word offsets. Only redirect matching literals at known
-// sites for catalogued games. Other titles retain the generic IRQ scan.
-static const int *irqSites(u32 code)
+// Each nonempty table row describes a particular build, in word offsets.
+// Resolve the entire row before erasing NOR. A page-local decision can mix
+// revisions, especially when the first literal is shared by both builds.
+static const int *irqSites;
+
+static int irqLiteral(u32 value)
 {
-    for(u32 i=0; i+2<=sizeofa(reset_table); ) {
-        u32 count=reset_table[i+1];
-        if(count>sizeofa(reset_table)-i-2) break;
-        if((u32)reset_table[i]==code && count) return reset_table+i+1;
-        i+=count+2;
+    return value == 0x03007ffc || value == 0x03fffffc;
+}
+
+static int readIrqData(FIL *file, u32 offset, void *dst, UINT bytes)
+{
+    UINT got;
+    return f_lseek(file, offset) == FR_OK &&
+           f_read(file, dst, bytes, &got) == FR_OK && got == bytes;
+}
+
+int CheckNorIrq(FIL *file, u32 romsize)
+{
+    u32 *words = (u32 *)pReadCache;
+    irqSites = NULL;
+    if (romsize < 0xc4 || romsize > PATCH_LIMIT) return 5;
+    if (!readIrqData(file, 0, words, 0xc0)) return 1;
+    if (words[0] >> 24 != 0xea || (words[0] & 0xffffff) + 2 >= romsize / 4)
+        return 5;
+
+    u32 code = words[0xac/4], revision = pReadCache[0xbc];
+    const int *match = NULL;
+    u32 rows = 0, best = 0;
+    int preferred = 0, ambiguous = 0;
+    for (u32 i = 0; i + 2 <= sizeofa(reset_table); ) {
+        u32 game = reset_table[i], count = reset_table[i+1];
+        if (count > sizeofa(reset_table) - i - 2) return 5;
+        const int *row = reset_table + i + 1;
+        i += count + 2;
+        if (game != code || !count) continue;
+
+        // The table has no version field and is not always in version
+        // order. Use the header revision only to break a fully verified tie.
+        int hint = rows++ == revision;
+        u32 j;
+        for (j = 1; j <= count; j++) {
+            u32 site = row[j], value;
+            if (site >= romsize / 4) break;
+            if (!readIrqData(file, site * 4, &value, sizeof value)) return 1;
+            if (!irqLiteral(value)) break;
+        }
+        if (j <= count) continue;
+        if (count > best || (count == best && hint)) {
+            match = row;
+            best = count;
+            preferred = hint;
+            ambiguous = 0;
+        } else if (count == best && !preferred && memcmp(match, row, (count+1)*sizeof *row)) {
+            ambiguous = 1;
+        }
     }
-    return NULL;
+    if (rows) {
+        if (!match || ambiguous) return 5;
+        irqSites = match;
+        return 0;
+    }
+
+    // Unlisted games retain the generic scan. Require at least one real
+    // literal in the payload before installing the replacement entry point.
+    for (u32 offset = 0; offset < romsize; offset += PATCH_WINDOW) {
+        u32 bytes = romsize - offset;
+        if (bytes > PATCH_WINDOW) bytes = PATCH_WINDOW;
+        if (!readIrqData(file, offset, words, bytes)) return 1;
+        for (u32 i = offset ? 0 : 0xc0/4; i < bytes/4; i++)
+            if (irqLiteral(words[i])) return 0;
+    }
+    return 5;
 }
 
 void PatchInternal(u32 *data,int size,u32 offset)
 {
-    static const int *sites;
-    if(!offset) {
-        EA_offset=data[0]&0xffffff;
-        sites=irqSites(data[0xac/4]);
-    }
-    u32 first=offset/4, words=size/4;
-    u32 count=sites ? sites[0] : words;
-    for(u32 i=0;i<count;i++) {
-        u32 j=sites ? (u32)sites[i+1]-first : i;
-        if(j<words && (data[j]==0x03007ffc || data[j]==0x03fffffc))
-            data[j]=0x03007ff4;
+    u32 first = offset/4, words = size/4;
+    u32 count = irqSites ? (u32)irqSites[0] : words;
+    for (u32 i = 0; i < count; i++) {
+        u32 j = irqSites ? (u32)irqSites[i+1] - first : i;
+        if (j < words && first+j >= 0xc0/4 && irqLiteral(data[j]))
+            data[j] = 0x03007ff4;
     }
 }
-//------------------------------------------------------------------
+
 static u32 patchBytes(void)
 {
     if (gl_cheat_count > MAX_CHEAT_CODES) return 0;
@@ -290,10 +347,6 @@ void Patch_Reset_Cheat(u32 *Data)
   dmaCopy((void*)p_patch_start,patchbuffer, p_patch_end-p_patch_start);
   *(vu32*)(patchbuffer+Return_address_offset) = Return_address;//修改gba_sleep_patch_bin里面的返回地址
 
-  if(spend_address != 0x0){
-  	*(vu32*)(patchbuffer+Return_address_offset+4) = spend_address;
-	}	
-
 	//cheat
 	
     u32 flags = (gl_reset_on==1) | ((gl_cheat_on==1)<<1);
@@ -318,51 +371,6 @@ void Patch_Reset_Cheat(u32 *Data)
 	}
 
 	Write(iTrimSize, patchbuffer,copysize);
-}
-//------------------------------------------------------------------
-//------------------------------------------------------------------
-u32 Get_spend_address(u32* Data)
-{
-	u32 ii;	
-	u32 offset;
-	u32 updown;
-	
-  u32 search_size=0x5000/4; 
-  for(ii=0;ii<search_size;ii++)
-  {
-		u32 word1 = Data[ii] & 0xFFFF001F;
-		u32 word2 = Data[ii+1];
-		if (word1 == 0xE3A0001F)
-		{
-			if ((word2 == 0xE129F000) || (word2 == 0xE121F000) )
-			{
-				offset= Data[ii + 2] & 0xFFF;
-				updown = Data[ii + 2] & 0x00F00000;
-				break;
-			}
-		}
-  }
-  if(ii == search_size) 
-  {
-  	return 0;//Find_spend_address_SpecialROM(Data); 
-  }
-  
-  u32 address;
-  if(updown == 0x00900000)
-		address = ii*4 + offset+16;
-	else if (updown == 0x00100000 && offset <= ii*4 + 16)
-		address = ii*4 + 16 - offset;
-	else
-		return 0;
-    if (!address || (address & 3) || address >= PATCH_WINDOW) return 0;
-  
-  if(	(Data[address/4] > 0x03007E80) /*|| (Data[address/4] == 0x03007E00)*/ || (Data[address/4] == 0x0203FFFC) )
-  {
-  	Data[address/4] = Data[address/4] - 0x80; 
-  	return (Data[address/4]);
-  }
-  else 
-  	return 0;	
 }
 //------------------------------------------------------------------
 //------------------------------------------------------------------
@@ -391,7 +399,7 @@ void GBApatch_NOR(u32* address,int filesize,u32 offset)
 		u32 B_install_handler;
 		B_install_handler = 0xEA000000|((iTrimSize-8)/4);
 		Write(0,(u8*)&B_install_handler , 4); //B
-		spend_address = Get_spend_address(address);
+		// The handler never relocates the game stack. Preserve all startup literals.
 		
 		Patch_somegame(address);
   }
@@ -419,11 +427,13 @@ u8 Check_mde_file(TCHAR *gamefilename)
 {
     TCHAR path[MDE_PATH_SIZE];
     UINT n=0;
-    if(!make_mde_name(path,gamefilename) || f_open(&gfile,path,FA_READ)!=FR_OK)return 0;
+    if(!make_mde_name(path,gamefilename))return 0xff;
+    int exists=bzFileStatus(path);
+    if(!exists)return 0;
+    if(exists<0 || f_open(&gfile,path,FA_READ)!=FR_OK)return 0xff;
     u8 mode=0;
     int ok=f_read(&gfile,&mode,1,&n)==FR_OK && n==1 && mode<=5;
-    f_close(&gfile);
-    return ok?mode:0;
+    return f_close(&gfile)==FR_OK && ok ? mode : 0xff;
 }
 u8 Make_mde_file(TCHAR *gamefilename,u8 Save_num)
 {
@@ -431,7 +441,7 @@ u8 Make_mde_file(TCHAR *gamefilename,u8 Save_num)
     if (Save_num > 5 || !make_mde_name(path,gamefilename)) return 2;
     FRESULT res = f_mkdir(SAVER_FOLDER);
     if (res != FR_OK && res != FR_EXIST) return 2;
-    if (f_open(&gfile,path,FA_WRITE | FA_OPEN_ALWAYS) != FR_OK) return 2;
+    if (bzFileStatus(path)<0 || f_open(&gfile,path,FA_WRITE | FA_OPEN_ALWAYS) != FR_OK) return 2;
     u8 data[16] = {Save_num};
     UINT written = 0;
     int ok = f_write(&gfile,data,sizeof data,&written) == FR_OK && written == sizeof data;

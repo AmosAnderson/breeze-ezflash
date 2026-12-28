@@ -15,6 +15,21 @@ fallback = assets[0x88090:0x88090 + 19200]
 base = Path('build/art-test.gba').read_bytes().ljust(0x100000, b'\xff') + assets[:0x95000]
 
 
+def vfat_entry(name, short):
+    """Prepend long-name slots to an existing 32-byte directory entry."""
+    checksum = 0
+    for b in short[:11]:
+        checksum = (((checksum & 1) << 7) + (checksum >> 1) + b) & 255
+    chunks = (len(name)+12)//13
+    data = (name+'\0').ljust(13*chunks,'\uffff').encode('utf-16-le')
+    for i in range(chunks):
+        slot = data[i*26:i*26+26]
+        ordinal = (i+1) | (0x40 if i+1 == chunks else 0)
+        short = struct.pack('<B10sBBB12sH4s', ordinal, slot[:10], 15, 0,
+                            checksum, slot[10:22], 0, slot[22:]) + short
+    return short
+
+
 def directory_entry(name, cluster, size=0, directory=False):
     """Single short name, plus one VFAT slot if the filename contains two dots."""
     stem, _, ext = name.upper().rpartition('.')
@@ -23,15 +38,11 @@ def directory_entry(name, cluster, size=0, directory=False):
     alias = ('IMG~1' if '.' in stem else stem).ljust(8) + ext.ljust(3)
     entry = struct.pack('<11sB14xHI', alias.encode(), 16 if directory else 32, cluster, size)
     if '.' in stem:
-        checksum = 0
-        for b in alias.encode():
-            checksum = (((checksum & 1) << 7) + (checksum >> 1) + b) & 255
-        long = (name + '\0').ljust(13, '\uffff').encode('utf-16-le')
-        entry = struct.pack('<B10sBBB12sH4s', 0x41, long[:10], 15, 0, checksum, long[10:22], 0, long[22:]) + entry
+        return vfat_entry(name, entry)
     return entry
 
 
-def card(code, bmp, short_rom=False, saved_theme=None):
+def card(code, bmp, short_rom=False, saved_theme=None, entries=None, last=b"", favorites=()):
     disk = bytearray(8192 * 512)
     disk[:11] = b'\xeb\x3c\x90MSDOS5.0'
     struct.pack_into('<HBHBHHBHHHII', disk, 11, 512, 1, 1, 1, 128, 8192, 248, 32, 32, 64, 0, 0)
@@ -52,7 +63,7 @@ def card(code, bmp, short_rom=False, saved_theme=None):
     header = bytes(0xac) + code.encode('ascii')
     game = add('GAME.GBA', header[:-1] if short_rom else header)
     # The third selected row previously repainted two lines over the image.
-    games = add('GAMES', add('A.GBA', bytes(192)) + add('B.GBA', bytes(192)) + game, True)
+    games = add('GAMES', entries if entries is not None else add('A.GBA', bytes(192)) + add('B.GBA', bytes(192)) + game, True)
     images = b''
     if bmp is not None:
         images = add(code + '.bmp', bmp)
@@ -64,6 +75,9 @@ def card(code, bmp, short_rom=False, saved_theme=None):
         # The T6 preferences include padding before the checksum.
         pref = bytearray(4256)
         struct.pack_into('<II5B', pref, 0, 0x365a5242, 2, 1, 1, saved_theme, 1, 1)
+        for i,key in enumerate((last,*favorites)):
+            start = 13+360*i
+            pref[start:start+len(key)] = key
         pref += struct.pack('<I', zlib.crc32(pref))
         root += add('BREEZE', add('A.DAT', pref), True)
     disk[33*512:33*512+len(root)] = root
@@ -156,4 +170,90 @@ for i, c in enumerate((12+29*32+27*1024, 18+30*32+15*1024, 31+24*32+9*1024, 12+2
     check_saved_theme(i, c, header + struct.pack('<H', 12+29*32+27*1024) + bmp[56:])
 if len(sys.argv) > 1:
     test_pack(Path(sys.argv[1]))
+def verify_text(s, x, y):
+    from theme import font
+    vram = memoryview(mgba.screen()).cast('H')
+    ink = next(vram[(y+i)*240+x+j] for i, row in enumerate(font[ord(s[0])-32])
+               for j in range(6) if row & (128>>j))
+    for j, ch in enumerate(s):
+        for row, bits in enumerate(font[ord(ch)-32]):
+            for col in range(6):
+                idx = (y+row)*240+x+j*6+col
+                assert (vram[idx] == ink) == bool(bits & (128>>col)), (s,j,row,col)
+
+
+def browser(entries, last=b'', favorites=()):
+    rom = bytearray(base.ljust(0x1800000, b'\0'))
+    rom[0x200000:0x600000] = card('TEST', None, saved_theme=0, entries=entries,
+                                 last=last, favorites=favorites)
+    mgba.load(rom)
+    mgba.run(175)
+
+
+def check_browser():
+    press = mgba.press
+    games = b''.join(directory_entry('Z%07d.GB'%i,0) for i in range(512)) + directory_entry('A.GB',0)
+    browser(games)
+    press(3)
+    verify_text('Favorite unavailable',20,60)
+    press(0)
+    press(8)
+    mgba.run(120)
+    verify_text('1/512  Part 1/2',7,146)
+    verify_text('Z0000000',24,24)
+    for key in (3,4,8,8):  # Start > last item > Next part
+        press(key)
+    mgba.run(100)
+    verify_text('A',24,24)
+    verify_text('1/1  Part 2/2',7,146)
+    press(6)
+    mgba.run(110)
+    verify_text('512/512  Part 1/2',7,146)
+    press(7)
+    mgba.run(110)
+    verify_text('A',24,24)
+    mgba.dll.retro_unload_game()
+
+    browser(games, b'/GAMES/A.GB')
+    mgba.run(200)
+    verify_text('1/1  Part 2/2',7,146)
+    mgba.dll.retro_unload_game()
+    folders = b''.join(directory_entry('D%07d'%i,0,0,True) for i in range(257))
+    browser(folders)
+    press(8)
+    mgba.run(100)
+    verify_text('1/256  Part 1/2',7,146)
+    for key in (3,4,8,8):
+        press(key)
+    mgba.run(100)
+    verify_text('D0000256',24,24)
+    mgba.dll.retro_unload_game()
+
+    common = b'/GAMES/' + b'A'*36
+    browser(games, favorites=(common+b'-1.gb',common+b'-2.gb'))
+    for key in (3,8,5,8):
+        press(key)
+    verify_text((common+b'-2.gb')[:36].decode(),12,41)
+    verify_text('AAAAAAA-2.gb',12,54)
+    mgba.dll.retro_unload_game()
+    entries = b''.join(vfat_entry('A'*36+'-%d.gb'%i, directory_entry('AAAAAA~%d.GB'%i,0))
+                       for i in (1,2))
+    entries += vfat_entry('B'*97+'.gb', directory_entry('BBBBBB~1.GB',0))
+    browser(entries)
+    press(8)
+    mgba.run(60)
+    verify_text('1 / 2 Long names',7,146)
+    for i in (1,2):
+        press((10,3))  # L + Start
+        verify_text('Delete SD file?',12,10)
+        verify_text((common+b'-1.gb')[:36].decode(),12,41)
+        verify_text('AAAAAAA-%d.gb'%i,12,54)
+        press(0)  # Cancel without touching the file.
+        mgba.run(40)
+        press(5)
+    mgba.dll.retro_unload_game()
+    print('SD file and folder paging, last game, favorites, name limits and delete paths OK')
+
+
+check_browser()
 mgba.dll.retro_deinit()

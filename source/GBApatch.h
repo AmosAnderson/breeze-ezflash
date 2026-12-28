@@ -32,7 +32,8 @@ u8 Make_mde_file(TCHAR* gamefilename,u8 Save_num);
 void Patch_SpecialROM_sheepmode(void);
 u32 Check_cheat_file(TCHAR *gamefilename);
 int PlanNorPatch(const u8 *tail, u32 romsize, BYTE saveMODE, u32 *writeSize);
-u32 Find_spend_address_SpecialROM(u32* Data);
+// After PlanNorPatch, before writing any pages. Returns 0, 1 (I/O) or 5 (clean only).
+int CheckNorIrq(FIL *file, u32 romsize);
 void PatchInternal(u32* Data,int iSize,u32 offset);
 
 void Patch_somegame(u32 *Data);

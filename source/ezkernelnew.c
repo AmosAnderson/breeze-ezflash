@@ -364,7 +364,7 @@ void CheckSwitch(void)
 }
 //---------------------------------------------------------------------------------
 
-// Breeze T10 reads external emulators only during NOR installation.
+// Breeze T11 reads external emulators only during NOR installation.
 #ifdef BREEZE_LYNX
 enum { EMU_GG=4, EMU_SMS=5, EMU_LYNX=6, EMU_LAST=EMU_LYNX };
 #elif defined(BREEZE_S8)
@@ -551,7 +551,7 @@ u32 IWRAM_CODE LoadEMU2NOR(TCHAR *filename, u32 NORaddress,u32 is_EMU)
     const u32 block=MAX_pReadCache_size;
     bzWriteProgress(0,size);
     u32 pos=0, sent=0;
-    for (u32 offset=0;offset<total;offset+=block) {
+    for (u32 offset=0;offset<allocation;offset+=block) {
         u32 used=prefix>block ? block : prefix;
         if (offset && used && (!readExact(&core,pReadCache,used) ||
                                crc32(pReadCache,used)!=tailCRC)) goto done;
@@ -566,7 +566,12 @@ u32 IWRAM_CODE LoadEMU2NOR(TCHAR *filename, u32 NORaddress,u32 is_EMU)
         if (want && !readExact(&gfile,pReadCache+used,want)) goto done;
         used+=want;
         if (used<block) memset(pReadCache+used,0xff,block-used);
-        if (!programEmuBlock(address+offset)) { result=4; goto done; }
+        if (used) {
+            if (!programEmuBlock(address+offset)) { result=4; goto done; }
+        } else if (!Block_Erase(address+offset) ||
+                   (bzVerify() && !bzCompareBlock(address+offset,pReadCache))) {
+            result=4; goto done;
+        }
         pos+=want;
         bzWriteProgress(pos,size);
     }
@@ -680,7 +685,9 @@ u32 Load_Thumbnail(TCHAR *name) {
 
 void SD_list_L_START(u32 off,u32 pos,u32 dirs) {
     char *s=pFilename_buffer[off+pos-dirs].filename;
-    if(bzConfirm("Delete SD file?",s) && f_unlink(s)!=FR_OK)
+    char path[MAX_path_len+101];
+    snprintf(path,sizeof path,"%s%s%s",currentpath,strcmp(currentpath,"/")?"/":"",s);
+    if(bzConfirmFile("Delete SD file?",NULL,path) && f_unlink(path)!=FR_OK)
         bzNotice("Delete failed","Check the microSD");
 }
 u32 Check_file_type(TCHAR *s) {
@@ -1066,7 +1073,11 @@ u8 SD_list_MENU(u32 show_offset,	u32 file_select,u32 play_re )
 	else{ //gba file
 		res=f_chdir(currentpath);//can open  re list game
 		havecht = Check_cheat_file(pfilename);	
-		old_Save_num = Check_mde_file(pfilename);	
+		old_Save_num = Check_mde_file(pfilename);
+        if(old_Save_num==0xff) {
+            bzNotice("Save mode file error","Check /SAVER for a name conflict");
+            return 0;
+        }
 		Save_num	= old_Save_num;
 		MENU_max = 2 + ((gl_cheat_on==1)? ((havecht>0)?1:0):0) ;			
 	}

@@ -1,8 +1,8 @@
-# Breeze 0.10 / T10 local tests
+# Breeze 0.11 / T11 local tests
 
-Open build/Breeze-T10.gba in mGBA after building the preview. It uses a
+Open build/Breeze-T11.gba in mGBA after building the preview. It uses a
 sample library and simulated cartridge actions. Local updates go to
-build/Breeze-0.10-T10. See [external emulator setup](../EMULATORS.md).
+build/Breeze-0.11-T11. See [external emulator setup](../EMULATORS.md).
 
 ## Build and run the standard tests
 
@@ -18,7 +18,11 @@ From the repository root with Python 3.12 and Pillow installed, run
     python preview/build.py nor-test
     python preview/test_nor.py
     python preview/test_cheat.py
+    python preview/test_addon.py
     python preview/package.py
+    python preview/package.py --s8
+    python preview/package.py --b1
+    python preview/test_profiles.py
 
 The local dependencies in ../Air-tools are xPack ARM GCC 10.3.1-2.3,
 devkitPro libgba, devkitarm-crtls and mgba_libretro.dll. The files under
@@ -31,8 +35,15 @@ production games, saves or attached storage are used. The preview uses
 the shared UI with in-memory settings, a sample game list and simulated
 game actions. Select shows a sample image based on the Breeze splash.
 
+The UI checks exercise failed writes to all three settings rows, a later
+unrelated save, leap days and year rollover. The artwork fixture also
+navigates past file 512 and folder 256, returns to the last selected part
+and checks long favorite paths with matching prefixes. Native add-on tests
+use synthetic ROM data to check stack initialization, IRQ row selection
+and the reset shortcut with both initial BIOS boot selector values.
+
 The accent test compares all pixels across ten screens in each theme.
-It also captures build/Accents-T10.png from mGBA. The columns show Lagoon,
+It also captures build/Accents-T11.png from mGBA. The columns show Lagoon,
 Mint and Sunrise from left to right. The header strips and paired
 highlight colors come from theme.py. The splash appears before settings
 load from the SD card and keeps the original Lagoon colors.
@@ -50,12 +61,12 @@ with the license in ../Terminus-OFL.txt. File paths still use FatFs CP936.
 
 ## External emulator loader
 
-The [T10 guide](../EMULATORS.md) covers the filenames, GBA header contract,
+The [T11 guide](../EMULATORS.md) covers the filenames, GBA header contract,
 byte layouts, game limits, save paths and legacy PocketNES RTC behavior.
 The default build includes NES, GB, GBC, Game Gear, Master System and Lynx.
 `--lynx` selects the same build. For smaller configurations, `--s8` omits
 Lynx and `--b1` includes only NES, GB and GBC. All use structural checks.
-Reduced packages go to `build/Breeze-T10-S8/` and `build/Breeze-T10-B1/`.
+Reduced packages go to `build/Breeze-T11-S8/` and `build/Breeze-T11-B1/`.
 Older T8 files already on disk keep the original validation behavior.
 
 ### Installation path
@@ -76,6 +87,7 @@ installer. The game opens relative to the current SD folder.
    fits and then game data. The loader rechecks any reread tail against
    the original read. It handles exact block ends and split records.
 4. `programEmuBlock` erases, writes and optionally verifies each block.
+   An unused final 128 KiB page is erased and optionally verified as FF.
    Only after the last block succeeds does the kernel commit the directory
    and allocation map. On failure it releases the in-memory reservation.
    Already programmed blocks may have changed.
@@ -84,17 +96,26 @@ installer. The game opens relative to the current SD folder.
 
 ### Catalog recovery
 
-T10 uses the same two 128 KiB sectors. The directory at 0x7A0000 and
+T11 uses the same two 128 KiB sectors. The directory at 0x7A0000 and
 960-byte map at 0x7E0000 keep their FW5 offsets. The map now precedes a
 second directory. Each directory ends with its CRC32 and a format marker
 written last. The verified mirror is committed first, followed by any
 first-page mode change and the primary directory. Recovery prefers the
 committed mirror. Deletion and format commit removal before erasing data.
 Legacy directories are read without conversion until a catalog write.
+Inspection compares both directory bodies. Repair preserves an intact
+copy while rebuilding its peer. Unexpected legacy allocations block
+repair. A stale Mode B setting by itself requires only a settings write.
 
 The NOR suite tests interrupted writes, CRC failures, stale Mode B settings,
 map reconstruction, invalid headers and rejection of inconsistent records.
+The native NOR fixture substitutes flash operations in its test object
+only, including interrupted format, retry and reuse of a nonblank gap.
 The save suite uses a sparse FAT16 volume and distinct simulated SRAM banks.
+It fails individual renames before they begin and checks recovery on retry.
+It also exercises FAT aliases, CP936 comparisons, legacy ownership, size
+mismatches and failed bank writes. It cannot simulate loss of power during
+an individual SD sector update.
 Physical FW5 validation still needs an install, delete, gap reuse, Mode B
 round trip and reset/cheat shortcut tests. Use a spare cartridge for
 controlled interruption testing.
@@ -142,7 +163,8 @@ separate from desktop tests.
 [package.py](package.py) verifies the selected profile, checks for known
 embedded emulator strings, rebuilds the kernel and checks the linker output.
 It includes `ezairkernel.bin`, `SHA256.txt`, `EMULATORS.md`, `check_emu.py`
-and license notices. Put only `ezairkernel.bin` at the card root.
+and license notices. The profile test checks all three generated guides,
+checkers, checksums and kernel labels together. Put only `ezairkernel.bin` at the card root.
 
 Keep emulator and BIOS files out of kernel packages. The
 [export rules](../.gitattributes) exclude historical preview and release

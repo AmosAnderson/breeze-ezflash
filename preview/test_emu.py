@@ -85,7 +85,7 @@ def image(rom, binary=core, kind=3):
         data += struct.pack("<8I32s",0x1a584c41,512,0,0,1,0,0,0,b"lynxboot.img")+fixture
         data += struct.pack("<8I32s",0x1a584c41,len(rom),0,0,0,0,0,0,b"TEST.LNX")
     data += rom
-    return data.ljust((len(data)+131071) & ~131071,b"\xff")
+    return data.ljust((len(data)+262143) & ~262143,b"\xff")
 
 
 def install(rom, binary=core, kind=3, status=0, fault=0, boot=fixture):
@@ -173,6 +173,8 @@ if len(core)>131072:
         install(bytes(50),changed)
 install(bytes(512),core.ljust(180000,b"x"),3,1,4)
 install(bytes(50),status=2,fault=3)
+if len(core)+48+50<=131072:
+    install(bytes(50),status=4,fault=2)  # Verify the otherwise unused padding page.
 # Wrong chip, erase, program and catalog failures cannot publish a game.
 for fault in (5,6,7,8):
     install(bytes(50),status=4,fault=fault)

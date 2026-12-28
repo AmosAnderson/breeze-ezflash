@@ -1,11 +1,11 @@
 #pragma once
 #include <gba_base.h>
 #ifdef BREEZE_LYNX
-#define BZ_VERSION "Breeze 0.10 / T10"
+#define BZ_VERSION "Breeze 0.11 / T11"
 #elif defined(BREEZE_S8)
-#define BZ_VERSION "Breeze T10 / S8"
+#define BZ_VERSION "Breeze T11 / S8"
 #else
-#define BZ_VERSION "Breeze T10 / B1"
+#define BZ_VERSION "Breeze T11 / B1"
 #endif
 #define BZ_BG RGB(2,3,6)
 #define BZ_PANEL RGB(4,6,10)
@@ -22,13 +22,17 @@ void bzHeader(int page);
 void bzText(const char *s,int x,int y,u16 color);
 void bzNotice(const char *line,const char *detail);
 int bzConfirm(const char *line,const char *detail);
+int bzConfirmFile(const char *heading,const char *prompt,const char *path);
 void bzRecent(char *file);
 void bzWriteProgress(u32 done, u32 total);
 int bzVerify(void);
 int bzOwnsFram(u32 index);
 int bzDuplicate(const char *filename);
 void bzSpace(void);
-void bzSaveRestore(const char *game);
+#define BZ_UNKNOWN_SIZE 0xffffffffu
+void bzSaveRestore(const char *game,u32 expected);
+int bzNameEqual(const char *a,const char *b);
+int bzFileStatus(const char *path);
 int bzSaveName(char *name,const char *game);
 int bzBackup(const char *filename,u32 bytes);
 int bzLoad(const char *filename,u32 bytes);
@@ -41,4 +45,4 @@ void bzSplash(void);
 void bzResetState(void);
 void bzStatus(const char *s);
 int bzCompareBlock(u32 address, const u8 *buffer);
-int bzRestoreSlot(const char *s,int slot);
+int bzRestoreSlot(const char *s,int slot,u32 expected);

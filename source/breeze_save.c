@@ -48,17 +48,47 @@ int bzSaveName(char *s,const char *game) {
     return valid(s);
 }
 
+// FatFs also accepts a generated 8.3 alias. Never use an alias as a save key.
+static int status(const char *path,int dir,FILINFO *st) {
+    FRESULT r=f_stat(path,st);
+    if(r==FR_NO_FILE || r==FR_NO_PATH) return 0;
+    const char *slash=strrchr(path,'/');
+    const char *leaf=slash?slash+1:path;
+    if(r!=FR_OK || !!(st->fattrib&AM_DIR)!=dir || !bzNameEqual(leaf,st->fname)) return -1;
+    // FatFs f_stat can echo the lookup key in fname for an 8.3 alias hit.
+    // Read that entry's actual long name from its parent directory instead.
+    if(!bzNameEqual(leaf,st->altname)) return 1;
+    DIR d;
+    char parent[32]=".";
+    if(slash) {
+        size_t n=slash-path+1;
+        if(n>=sizeof parent) return -1;
+        memcpy(parent,path,n);
+        parent[n]=0;
+    }
+    if(f_opendir(&d,parent)!=FR_OK) return -1;
+    int match=0;
+    while(f_readdir(&d,st)==FR_OK && *st->fname) {
+        if(bzNameEqual(leaf,st->altname)) {
+            match=bzNameEqual(leaf,st->fname);
+            break;
+        }
+    }
+    return f_closedir(&d)==FR_OK && match ? 1 : -1;
+}
+int bzFileStatus(const char *path) {
+    FILINFO st;
+    return status(path,0,&st);
+}
 static int directory(const char *path) {
+    FILINFO st;
     FRESULT r=f_mkdir(path);
-    return r==FR_OK || r==FR_EXIST;
+    return r==FR_OK || (r==FR_EXIST && status(path,1,&st)==1);
 }
 static int setup(void) {
     return directory("/SAVER") && directory(ARCHIVE) && directory(ARCHIVE "/New") &&
-        directory(ARCHIVE "/1") && directory(ARCHIVE "/2") && directory(ARCHIVE "/3");
-}
-static int exists(const char *p) {
-    FRESULT r=f_stat(p,NULL);
-    return r==FR_OK ? 1 : (r==FR_NO_FILE || r==FR_NO_PATH ? 0 : -1);
+        directory(ARCHIVE "/Previous") && directory(ARCHIVE "/1") &&
+        directory(ARCHIVE "/2") && directory(ARCHIVE "/3");
 }
 static int sizeOK(u32 size) {
     return size && size<=LIMIT && !(size&511);
@@ -84,28 +114,28 @@ static int transfer(const char *p,u32 n,enum TransferMode mode,int *blank) {
 }
 static u32 length(const char *path) {
     FILINFO st;
-    return f_stat(path,&st)==FR_OK && st.fsize<=LIMIT ? (u32)st.fsize : 0;
+    return status(path,0,&st)==1 && st.fsize<=LIMIT ? (u32)st.fsize : 0;
 }
-static int removeOld(const char *path) {
-    int r=exists(path);
-    return !r || (r==1 && f_unlink(path)==FR_OK);
-}
-static int moveIfPresent(const char *src,const char *dst) {
-    int r=exists(src);
-    return !r || (r==1 && f_rename(src,dst)==FR_OK);
-}
-static void paths(char p[][132],const char *s) {
+enum { LIVE_FILE, SLOT1, SLOT2, SLOT3, NEW_FILE, PREVIOUS, FILE_COUNT };
+typedef char SavePaths[FILE_COUNT][132];
+static void paths(SavePaths p,const char *s) {
     sprintf(p[0],LIVE "%s",s);
     for(int i=1;i<=3;i++) sprintf(p[i],ARCHIVE "/%d/%s",i,s);
-    sprintf(p[4],ARCHIVE "/New/%s",s);
+    sprintf(p[NEW_FILE],ARCHIVE "/New/%s",s);
+    sprintf(p[PREVIOUS],ARCHIVE "/Previous/%s",s);
 }
-// A first write can leave a partial file with no committed save to fall back to.
-// Keep it for inspection without installing it or replacing another interruption.
+// Preflight every name before touching SRAM or changing any directory entries.
+static int inspect(SavePaths p) {
+    int found=0;
+    for(int i=0;i<FILE_COUNT;i++) {
+        int state=bzFileStatus(p[i]);
+        if(state<0) return -1;
+        found|=state<<i;
+    }
+    return found;
+}
 static int keepInterrupted(const char *stage,const char *s) {
-    FILINFO info;
-    FRESULT r=f_stat(stage,&info);
-    if(r!=FR_OK) return r==FR_NO_FILE || r==FR_NO_PATH;
-    if((info.fattrib&AM_DIR) || !directory(ARCHIVE "/Interrupted")) return 0;
+    if(!directory(ARCHIVE "/Interrupted")) return 0;
     char dst[132];
     for(unsigned i=0;i<1000;i++) {
         if(i) sprintf(dst,ARCHIVE "/Interrupted/%s.%u",s,i);
@@ -115,27 +145,55 @@ static int keepInterrupted(const char *stage,const char *s) {
     }
     return 0;
 }
+// Previous holds the old live file until the new one is published. If a reset
+// interrupted rotation, keep the old file without replaying a partial rotation.
+// Never discard New just because a live save exists. It may be a failed restore.
+static int settle(SavePaths p,const char *s,int found) {
+    if(found<0) return 0;
+    if(found&(1<<PREVIOUS)) {
+        if(found&(1<<LIVE_FILE)) {
+            if(!keepInterrupted(p[PREVIOUS],s)) return 0;
+        } else if(f_rename(p[PREVIOUS],p[0])!=FR_OK) return 0;
+    }
+    return !(found&(1<<NEW_FILE)) || keepInterrupted(p[NEW_FILE],s);
+}
+static int emulated(const char *s) {
+    return !strcasecmp(s+strlen(s)-4,".esv");
+}
+static int recover(SavePaths p,const char *s,int found) {
+    if(!settle(p,s,found)) return 0;
+    if((found&((1<<LIVE_FILE)|(1<<PREVIOUS))) || !(found&(1<<SLOT1))) return 1;
+    // Older kernels moved the live file straight to slot 1 before publishing.
+    u32 n=length(p[1]);
+    return sizeOK(n) && (!emulated(s) || n==65536) && f_rename(p[1],p[0])==FR_OK;
+}
 int bzRecover(const char *s) {
     if(!valid(s)) return 0;
-    char p[5][132];
+    SavePaths p;
     paths(p,s);
-    int live=exists(p[0]);
-    if(live) return live==1;
-    // After an interrupted rename, prefer the last committed copy.
-    int old=exists(p[1]);
-    if(old<0 || !keepInterrupted(p[4],s)) return 0;
-    return !old || (sizeOK(length(p[1])) && f_rename(p[1],p[0])==FR_OK);
+    return recover(p,s,inspect(p));
+}
+static int rotate(SavePaths p,int found) {
+    if((found&(1<<SLOT3)) && f_unlink(p[3])!=FR_OK) return 0;
+    for(int i=2;i>=1;i--)
+        if((found&(1<<i)) && f_rename(p[i],p[i+1])!=FR_OK) return 0;
+    return f_rename(p[PREVIOUS],p[1])==FR_OK;
 }
 enum SaveIntent { BACKUP, CREATE, RESTORE };
 static int commit(const char *s,u32 n,enum SaveIntent intent) {
     int creating=intent==CREATE;
     if(!valid(s) || !sizeOK(n) || !setup()) return 0;
-    char p[5][132];
+    SavePaths p;
     paths(p,s);
-    int live=exists(p[0]);
-    if(live<0 || (creating && live)) return 0;
-    if(live) {
-        if(length(p[0])!=n) return 0;
+    int found=inspect(p);
+    if(!settle(p,s,found)) return 0;
+    int live=found&((1<<LIVE_FILE)|(1<<PREVIOUS));
+    if(creating && live) return 0;
+    FILINFO st;
+    if(live && status(p[0],0,&st)!=1) return 0;
+    int mismatch=live && st.fsize!=n;
+    if(mismatch && intent!=RESTORE) return 0;
+    if(live && !mismatch) {
         int blank;
         int same=transfer(p[0],n,COMPARE_BYTES,NULL);
         if(same) return 1;
@@ -145,9 +203,8 @@ static int commit(const char *s,u32 n,enum SaveIntent intent) {
         while(j<n && pReadCache[j]==pReadCache[0]) ++j;
         if(intent==BACKUP && !blank && j==n && (pReadCache[0]==0 || pReadCache[0]==255)) return 0;
     }
-    if(live ? !removeOld(p[4]) : !keepInterrupted(p[4],s)) return 0;
     FIL f;
-    if(f_open(&f,p[4],FA_CREATE_NEW|FA_WRITE)!=FR_OK) return 0;
+    if(f_open(&f,p[NEW_FILE],FA_CREATE_NEW|FA_WRITE)!=FR_OK) return 0;
     int ok=1;
     for(u32 i=0;i<n && ok;i+=2048) {
         UINT want=n-i>2048 ? 2048 : n-i, done;
@@ -157,15 +214,24 @@ static int commit(const char *s,u32 n,enum SaveIntent intent) {
     if(f_close(&f)!=FR_OK) return 0;
     if(!ok) {
         // Free a known partial blank on a full card. Other failures may hold progress.
-        if(creating) f_unlink(p[4]);
+        if(creating) f_unlink(p[NEW_FILE]);
         return 0;
     }
-    if(!transfer(p[4],n,COMPARE_BYTES,NULL)) return 0;
-    if(live && (!removeOld(p[3]) || !moveIfPresent(p[2],p[3]) ||
-        !moveIfPresent(p[1],p[2]) || f_rename(p[0],p[1])!=FR_OK)) return 0;
-    if(f_rename(p[4],p[0])==FR_OK) return 1;
-    if(live) f_rename(p[1],p[0]);
-    return 0;
+    if(!transfer(p[NEW_FILE],n,COMPARE_BYTES,NULL)) return 0;
+    // Publication precedes rotation, even when restoring slot 3. Nothing in
+    // history is expendable until the replacement is live.
+    if(live && f_rename(p[0],p[PREVIOUS])!=FR_OK) return 0;
+    if(f_rename(p[NEW_FILE],p[0])!=FR_OK) {
+        if(live) f_rename(p[PREVIOUS],p[0]); // settle retries on the next boot
+        return 0;
+    }
+    if(live && (mismatch || !rotate(p,found))) {
+        if(!keepInterrupted(p[PREVIOUS],s))
+            bzNotice("Live save updated","Older file kept in Previous");
+        else if(!mismatch)
+            bzNotice("Live save updated","Older file kept in Interrupted");
+    }
+    return 1;
 }
 int bzCreate(const char *s,u32 n) {
     if(!n) return 1;
@@ -184,56 +250,126 @@ int bzBackup(const char *s,u32 n) {
     }
     return commit(s,n,BACKUP);
 }
-// An old shared file has no owner ID. Copy only on explicit consent.
-int bzPrepareSave(const char *s,const char *game) {
-    if(!bzRecover(s)) { bzNotice("Save recovery failed","Check the microSD card"); return 0; }
+// A T9 save for Alpha.gb.nes has the same name as the T10 save for Alpha.gb.
+// Only use an existing full-name file or history after identifying its owner.
+// Once claimed, it can no longer be imported under a different game's stem.
+#define OWNER ARCHIVE "/Owners/"
+static int ownership(const char *s) {
+    char marker[132];
+    sprintf(marker,OWNER "%s",s);
+    return bzFileStatus(marker);
+}
+static int claim(const char *s,int found) {
+    if(!emulated(s)) return 1;
+    int owned=ownership(s);
+    if(owned==1) return 1;
+    if(!owned) {
+        char marker[132];
+        sprintf(marker,OWNER "%s",s);
+        if(found && !bzConfirmFile("Assign save and backups?", "Only if for this exact game",s)) return 0;
+        FIL f;
+        if(directory("/SAVER") && directory(ARCHIVE) && directory(ARCHIVE "/Owners") &&
+           f_open(&f,marker,FA_CREATE_NEW|FA_WRITE)==FR_OK && f_close(&f)==FR_OK) return 1;
+    }
+    bzNotice("Cannot claim save","Check card or name collision");
+    return 0;
+}
+static int migrate(SavePaths p,const char *s,const char *game) {
     const char *ext=strrchr(game,'.');
     if(!ext || (strcasecmp(ext,".gb") && strcasecmp(ext,".gbc") && strcasecmp(ext,".nes"))) return 1;
-    char live[132],legacy[132];
-    sprintf(live,LIVE "%s",s);
-    int current=exists(live);
-    if(current<0) { bzNotice("Cannot check save",s); return 0; }
-    if(current) return 1;
-    sprintf(legacy,LIVE "%.*s.esv",(int)(ext-game),game);
-    int old=exists(legacy);
-    if(old<0) { bzNotice("Cannot check old save",legacy); return 0; }
-    if(!old) return 1;
+    char old[104];
+    sprintf(old,"%.*s.esv",(int)(ext-game),game);
+    int owned=ownership(old);
+    if(owned==1) return 1;
+    paths(p,old);
+    int found=inspect(p);
+    if(owned<0 || found<0) { bzNotice("Old save conflict or SD error",old); return 0; }
+    // Read the newest committed legacy copy in place. Never move its history.
+    int source=found&(1<<LIVE_FILE) ? LIVE_FILE : PREVIOUS;
+    if(!(found&(1<<source))) {
+        for(source=1;source<=3;source++) if(found&(1<<source)) break;
+        if(source>3) return 1;
+    }
     char question[38];
-    sprintf(question,"Copy old .esv for %s game?",ext+1);
-    if(!bzConfirm(question,game))
+    if(source==LIVE_FILE) strcpy(question,"Copy old .esv for this game?");
+    else if(source==PREVIOUS) strcpy(question,"Copy old Previous save?");
+    else sprintf(question,"Copy old .esv backup %d?",source);
+    if(!bzConfirmFile(question,"Original file stays in place",game))
         return bzConfirm("Use a new save instead?","B cancels. Old file stays.");
-    if(!transfer(legacy,65536,LOAD_BYTES,NULL) || !commit(s,65536,CREATE)) {
+    if(!transfer(p[source],65536,LOAD_BYTES,NULL) || !commit(s,65536,CREATE)) {
         bzNotice("Cannot copy legacy save","Expected 65536 bytes");
         return 0;
     }
     return 1;
 }
+int bzPrepareSave(const char *s,const char *game) {
+    if(!valid(s)) return 0;
+    SavePaths p;
+    paths(p,s);
+    int found=inspect(p);
+    if(found<0) { bzNotice("Save name conflict or SD error",s); return 0; }
+    if(found && !claim(s,found)) return 0;
+    if(!recover(p,s,found)) { bzNotice("Save recovery failed","Check the microSD card"); return 0; }
+    if(found&((1<<LIVE_FILE)|(1<<PREVIOUS)|(1<<SLOT1))) return 1;
+    if(found&((1<<SLOT2)|(1<<SLOT3))) {
+        bzNotice("Only older backups remain","Use Restore to choose a save");
+        return 0;
+    }
+    if(!emulated(s)) return 1;
+    // Don't create an ownership record if migration is cancelled or blocked.
+    if(!migrate(p,s,game)) return 0;
+    return found || claim(s,0);
+}
 int bzLoad(const char *s,u32 n) {
-    if(!bzRecover(s)) return 0;
+    SetRampage(0);
+    if(!sizeOK(n) || !bzRecover(s)) return 0;
     char live[132];
     sprintf(live,LIVE "%s",s);
-    if(!sizeOK(n) || !transfer(live,n,LOAD_BYTES,NULL)) return 0;
+    if(!transfer(live,n,LOAD_BYTES,NULL)) return 0;
     Bank_Switching(0);
     SetRampage(0);
     WriteSram(SRAMSaver,pReadCache,n>65536 ? 65536 : n);
     if(n>65536) {
         SetRampage(0x10);
         WriteSram(SRAMSaver,pReadCache+65536,n-65536);
-        SetRampage(0);
     }
-    return 1;
+    // Check bank zero *after* writing bank one, so a stuck bank selector
+    // cannot turn a partial write into a successful launch and pending backup.
+    u8 sector[512] __attribute__((aligned(4)));
+    int ok=1;
+    for(u32 i=0;i<n;i+=512) {
+        if(!(i&65535)) SetRampage(i ? 0x10 : 0);
+        ReadSram(SRAMSaver+(i&65535),sector,512);
+        if(memcmp(pReadCache+i,sector,512)) { ok=0; break; }
+    }
+    SetRampage(0);
+    return ok;
 }
-int bzRestoreSlot(const char *s,int slot) {
-    if(!valid(s) || slot<1 || slot>3)return 0;
-    char p[5][132];
+static int compatible(const char *s,u32 n,u32 expected) {
+    if(!expected || !sizeOK(n)) return 0;
+    if(emulated(s)) return n==65536 && (expected==BZ_UNKNOWN_SIZE || expected==65536);
+    if(expected!=BZ_UNKNOWN_SIZE) return n==expected;
+    return n==512 || n==8192 || n==32768 || n==65536 || n==131072;
+}
+int bzRestoreSlot(const char *s,int slot,u32 expected) {
+    if(!valid(s) || slot<1 || slot>3) return 0;
+    SavePaths p;
     paths(p,s);
+    int found=inspect(p);
+    if(found<0) return 0;
     u32 n=length(p[slot]);
-    return sizeOK(n) && transfer(p[slot],n,LOAD_BYTES,NULL) && commit(s,n,RESTORE);
+    return compatible(s,n,expected) && claim(s,found) &&
+           transfer(p[slot],n,LOAD_BYTES,NULL) && commit(s,n,RESTORE);
 }
-void bzSaveRestore(const char *game) {
-    char s[104],p[5][132];
+void bzSaveRestore(const char *game,u32 expected) {
+    char s[104];
+    SavePaths p;
     if(!bzSaveName(s,game)) { bzNotice("Choose a game","No save name available"); return; }
+    if(!expected) { bzNotice("No save for this game","Restore unavailable"); return; }
+    if(emulated(s)) expected=65536;
     paths(p,s);
+    int found=bzDemo ? 0 : inspect(p);
+    if(found<0) { bzNotice("Save name conflict or SD error",s); return; }
     int row=1;
     for(;;) {
         Clear(0,0,240,160,BZ_BG,1);
@@ -257,12 +393,24 @@ void bzSaveRestore(const char *game) {
         if(k&KEY_A) {
             if(bzDemo) { bzNotice("Preview only","No save data changed"); return; }
             u32 n=length(p[row]);
-            if(!sizeOK(n)) continue;
+            if(!compatible(s,n,expected)) {
+                bzNotice("Backup empty or wrong size","Choose another slot");
+                continue;
+            }
             int blank;
             if(!transfer(p[row],n,CHECK_BLANK,&blank)) { bzNotice("Cannot read backup",s); continue; }
-            if(!bzConfirm(blank?"Restore a blank save?":"Restore this backup?","Current save moves to slot 1")) continue;
-            int ok=bzRestoreSlot(s,row);
-            bzNotice(ok?"Backup restored":"Restore failed",ok?"Ready to play":"Check the card and save size");
+            int unknown=expected==BZ_UNKNOWN_SIZE;
+            if(unknown && !bzConfirmFile("GBA save size unverified","Restore without a NOR match?",game)) continue;
+            int live=(found&(1<<LIVE_FILE)) ? LIVE_FILE : PREVIOUS;
+            int current=found&(1<<live);
+            int mismatch=current && length(p[live])!=n;
+            if(mismatch && !bzConfirmFile("Different save sizes","Keep old file in Interrupted?",s)) continue;
+            const char *detail=!current ? "No current save" : mismatch ?
+                "Old file goes to Interrupted" : "Current save moves to slot 1";
+            if(!bzConfirmFile(blank?"Restore a blank save?":"Restore this backup?",detail,s)) continue;
+            int ok=bzRestoreSlot(s,row,expected);
+            bzNotice(ok?"Backup restored":"Restore failed",ok?
+                     (unknown?"Size still unverified":"Ready to play"):"Check the card and save size");
             return;
         }
     }
@@ -273,8 +421,14 @@ void bzPending(void) {
     u16 raw[52]={0};
     for(int i=0;i<51;i++) raw[i]=Read_sav_info(i+2);
     char *file=(char*)raw;
-    if(!gl_auto_save_sel && !bzConfirm("Back up save?",file)) {
-        if(bzConfirm("Discard unsaved progress?","A discards   B returns to backup")) goto done;
+    // A pending T9 marker contains a save name but no game extension. Require
+    // consent even with automatic backups on, without assigning a game owner.
+    int unclaimed=valid(file) && emulated(file) && ownership(file)!=1;
+    if(unclaimed || !gl_auto_save_sel) {
+        const char *title=unclaimed ? "Unclaimed emulator save" : "Back up save?";
+        while(!bzConfirmFile(title,unclaimed?"Back up progress to this name?":NULL,file)) {
+            if(bzConfirm("Discard unsaved progress?","A discards   B returns to backup")) goto done;
+        }
     }
     for(;;) {
         bzStatus("Checking save...");

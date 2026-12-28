@@ -22,7 +22,7 @@ extern u16 gl_ModeB_init;
 
 
 extern void CheckSwitch(void);
-void save_setw_info(void);
+static int save_setw_info(void);
 
 u16 SET_info_buffer [0x200]EWRAM_BSS;
 
@@ -64,6 +64,22 @@ static u8 daysInMonth(const u8 *date) {
     return days[date[_MONTH]-1]+(date[_MONTH]==2 && date[_YEAR]%4==0);
 }
 
+// RTC years 00..99 map to 2000..2099. Sunday is zero and Jan 1, 2000 was Saturday.
+static u8 weekday(const u8 *date) {
+    static const u16 before[]={0,31,59,90,120,151,181,212,243,273,304,334};
+    unsigned year=date[_YEAR], month=date[_MONTH];
+    unsigned days=year*365+(year+3)/4+before[month-1]+date[_DAY]-1;
+    return (6+days+(month>2 && year%4==0))%7;
+}
+
+static void reloadSettings(void) {
+    CheckSwitch();
+    v_reset=gl_reset_on;
+    v_cheat=gl_cheat_on;
+    auto_save_sel=gl_auto_save_sel;
+    ModeB_INIT=gl_ModeB_init;
+}
+
 u32 Setting_window(void)
 {
 	u16 keys;
@@ -103,23 +119,8 @@ u32 Setting_window(void)
 	u32 line_x = 17;
 	u32 line_MAX = 4;
 			
-	v_reset = Read_SET_info(address_v_reset);
+	reloadSettings();
 
-	v_cheat = Read_SET_info(address_v_cheat);
-	if( (v_reset != 0x0) && (v_reset != 0x1))
-	{
-		v_reset = 0x0;
-	}
-	if( (v_cheat != 0x0) && (v_cheat != 0x1))
-	{
-		v_cheat = 0x0;
-	}
-	
-
-	//engine_sel = gl_engine_sel;
-	auto_save_sel = gl_auto_save_sel;
-	ModeB_INIT = gl_ModeB_init;
-	
 	while(1)
 	{
 		VBlankIntrWait(); 	
@@ -259,7 +260,7 @@ u32 Setting_window(void)
 					edit_datetime[_DAY] 	= day;//UNBCD(datetime[_DAY]&0x3F);
 					edit_datetime[_MONTH] = month;//UNBCD(datetime[_MONTH]&0x1F);
 					edit_datetime[_YEAR] 	= UNBCD(datetime[_YEAR])%100;
-					edit_datetime[_WKD] 	= UNBCD(datetime[_WKD]&0x7);	
+					edit_pos=0;
 					
 					if(select==1)
 					{
@@ -301,6 +302,7 @@ u32 Setting_window(void)
 						if(select ==0){
                             u8 last=daysInMonth(edit_datetime);
                             if(edit_datetime[_DAY]>last)edit_datetime[_DAY]=last;
+                            edit_datetime[_WKD]=weekday(edit_datetime);
 							ClearWithBG((u16*)gImage_SET,x_offset, y_offset, 23*6, 13, 1);	
 							switch(edit_pos)
 							{
@@ -322,9 +324,6 @@ u32 Setting_window(void)
 								case 5:clean_pos = x_offset+6*17;
 									clean_w = 12;
 									break;
-								case 6:clean_pos = x_offset+6*20;
-									clean_w = 18;
-									break;	
 															
 							}
 							if(	edit_pos < 7)	
@@ -425,7 +424,7 @@ u32 Setting_window(void)
 							if(edit_pos==7) {
 								edit_pos=0;
 							} else {
-								edit_pos++;
+								edit_pos=edit_pos==5 ? 7 : edit_pos+1;
 							}
 						}
 						else if(select ==1) 
@@ -452,7 +451,7 @@ u32 Setting_window(void)
 							if(edit_pos==0) {
 								edit_pos=7;
 							} else {
-								edit_pos--;
+								edit_pos=edit_pos==7 ? 5 : edit_pos-1;
 							}
 						}
 						else if(select ==1) 
@@ -482,81 +481,36 @@ u32 Setting_window(void)
 							delay(0x200);
 							Set_OK = 0;//!Set_OK;
 						}
-						else if(select == 1) 
-						{
-							switch(addon_sel)
-							{
-								case 0:v_reset = !v_reset;break;
-								case 1:v_cheat = !v_cheat;break;	
-								case 2:
-									{
-										save_setw_info();
-										CheckSwitch(); //read again  
-										Set_OK = 0;	
-										break;							
-									}
-							}	
-						}
-						else if(select == 2) 
-						{
-							switch(auto_save_pos)
-							{
-								case 0:auto_save_sel = !auto_save_sel;break;
-								case 1:
-									{
-										save_setw_info();
-										Set_OK = 0;	
-										gl_auto_save_sel = Read_SET_info(address_auto_save_sel);
-										if( (gl_auto_save_sel != 0x0) && (gl_auto_save_sel != 0x1))
-										{
-											gl_auto_save_sel = 0x1;
-										}
-										break;							
-									}
-							}	
-						}
-						else if(select == 3)
-						{
-							switch(ModeB_pos)
-							{
-								case 0:ModeB_INIT = 0;break;
-								case 1:ModeB_INIT = 1;break;
-								//case 2:ModeB_INIT = 2;break;	
-								case 2:
-									{
-										save_setw_info();
-										gl_ModeB_init = ModeB_INIT;
-										Set_OK = 0;
-										break;
-									}
-							}
-						}		
-		
-						re_show = 1;
+						else if((select==1 && addon_sel==2) ||
+                                (select==2 && auto_save_pos==1) ||
+                                (select==3 && ModeB_pos==2)) {
+                            int ok=save_setw_info();
+                            reloadSettings();
+                            Set_OK=0;
+                            if(!ok) {
+                                bzNotice("Settings write failed","Check cartridge");
+                                bzHeader(SET_win);
+                                last_time[0]=0;
+                            }
+                        } else if(select==1) {
+                            if(addon_sel==0)v_reset=!v_reset;
+                            else v_cheat=!v_cheat;
+                        } else if(select==2)auto_save_sel=!auto_save_sel;
+                        else if(select==3)ModeB_INIT=ModeB_pos;
+
+                        re_show = 1;
 					}
 				break	;			
 		}//end switch 		
 	}//end while(1)
 }
 //---------------------------------------------------------------------------------
-void save_setw_info(void)
-{
-	u32 address;
-		
-	SET_info_buffer[0] = Read_SET_info(0); // Preserve the stock language preference.
-	SET_info_buffer[address_v_reset] = v_reset;
-	SET_info_buffer[address_v_cheat] = v_cheat;	
-	
-	SET_info_buffer[address_show_Thumbnail] = gl_show_Thumbnail;		
-	
-	SET_info_buffer[address_auto_save_sel] = auto_save_sel;
-	SET_info_buffer[address_ModeB_INIT] = ModeB_INIT;	
-	
-
-	for(address=60;address < address_max;address++)
-	{
-		SET_info_buffer[address] = Read_SET_info(address);
-	}		
-	//save to nor 
-	if(!Save_SET_info(SET_info_buffer,0x200)) bzNotice("Settings write failed","Check cartridge");
+static int save_setw_info(void) {
+    // Preserve the first game's save mode and every setting outside these rows.
+    for(unsigned i=0;i<0x100;i++)SET_info_buffer[i]=Read_SET_info(i);
+    SET_info_buffer[address_v_reset]=v_reset;
+    SET_info_buffer[address_v_cheat]=v_cheat;
+    SET_info_buffer[address_auto_save_sel]=auto_save_sel;
+    SET_info_buffer[address_ModeB_INIT]=ModeB_INIT;
+    return Save_SET_info(SET_info_buffer,0x200);
 }

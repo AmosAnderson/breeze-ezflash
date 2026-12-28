@@ -35,30 +35,56 @@ dll.retro_set_audio_sample(sample)
 dll.retro_init()
 dll.retro_get_memory_data.restype=c_void_p
 base = Path('build/nor-test.gba').read_bytes().ljust(0x100000,b'\xff')+Path('image.bin').read_bytes()[:0x95000]
-def test(name, entries, expected, badmap=False, erased=False, cut=None, repair=0):
+def test(name, entries, expected, badmap=False, erased=False, cut=None, repair=0,
+         missing=None, mode=None, lynx=False, stuck=False, fail_at=0):
     rom=bytearray(base.ljust(0x1800000,b'\xff'))
+    # Writes are recorded in order. 1 is the map/mirror, 2 the settings,
+    # 3 the primary directory. A nonzero fail_at simulates an interrupted write.
+    struct.pack_into('<H',rom,0x1fff00,fail_at)
     catalog=0x17a0000
     fat=0x17e0000
     if not erased:
         rom[catalog:catalog+8448]=bytes(8448)
         rom[fat:fat+960]=bytes(960)
+    if not entries:
+        rom[0x1000000:0x1020000]=b'\x5a'*0x20000
+        rom[0x1000000:0x1000004]=bytes.fromhex('2e0000ea')
+        rom[0x10000b2]=0x96
+        if stuck: rom[0x103ffff]=0x7f
     for slot,first,count in entries:
         pos=catalog+132*slot
         title='Test %02d.gba'%slot
         struct.pack_into('<100sH6xI',rom,pos,title.encode(),first,count<<17)
         if 64<=first and first+count<=1024:
             rom[fat+first-64:fat+first+count-64]=b'\xff'*count
+            # mGBA exposes an immutable 8 MiB window for all flash banks.
+            header=0x1000000+((first<<17)&0x7fffff)
+            if header<catalog:
+                rom[header:header+4]=bytes.fromhex('2e0000ea')
+                rom[header+0xb2]=0x96
+        if first==64:
+            if lynx:
+                rom[pos:pos+100]=b'Game.lnx'.ljust(100,b'\0')
+                rom[pos+112:pos+114]=bytes([0xee,6])
+            struct.pack_into('<H',rom,0x17c0080,(0x10 if lynx else 0) if mode is None else mode)
+    if missing:
+        slot,fill=missing
+        pos=catalog+132*slot
+        rom[pos:pos+132]=bytes([fill])*132
+    directory=rom[catalog:catalog+8448]
+    goodmap=rom[fat:fat+960]
     if cut:
-        rom[0x1000000:0x1000004]=bytes.fromhex('2e0000ea')
-        rom[0x10000b2]=0x96
-        directory=rom[catalog:catalog+8448]
         sealed=directory+struct.pack('<II',zlib.crc32(directory),0x31435a42)
         rom[catalog:catalog+len(sealed)]=sealed
         mirror=fat+960
         rom[mirror:mirror+len(sealed)]=sealed
-        struct.pack_into('<H',rom,0x17c0080,0)
         if cut=='map':rom[fat:fat+4000]=b'\xff'*4000
         if cut=='primary':rom[catalog:catalog+8400]=b'\xff'*8400
+        if cut=='primary-byte':rom[catalog]^=1
+        if cut=='mirror-byte':rom[mirror]^=1
+        if cut=='split':
+            rom[catalog]^=1
+            struct.pack_into('<I',rom,catalog+8448,zlib.crc32(rom[catalog:catalog+8448]))
         if cut=='mode':struct.pack_into('<H',rom,0x17c0080,0x31)
         if cut=='both':
             rom[catalog]^=1
@@ -69,20 +95,30 @@ def test(name, entries, expected, badmap=False, erased=False, cut=None, repair=0
     if badmap: rom[fat]^=255
     buf=(c_char*len(rom)).from_buffer(rom)
     assert dll.retro_load_game(byref(Info(b'test.gba',addressof(buf),len(rom),None)))
-    for _ in range(180):dll.retro_run()
-    assert dll.retro_get_memory_size(3)>=0x15024
-    actual=struct.unpack('<12I',string_at(dll.retro_get_memory_data(3)+0x15000,48))
-    print(name,actual)
-    assert actual[0]==0x54455354 and actual[1:4]==expected
-    assert actual[9:11]==(bool(repair),repair),actual
+    assert dll.retro_get_memory_size(3)>=0x15048
+    result=dll.retro_get_memory_data(3)+0x15000
+    for _ in range(2048 if not entries else 180):
+        dll.retro_run()
+        if c_uint.from_address(result).value==0x54455354: break
+    actual=struct.unpack('<18I',string_at(result,72))
+    assert actual[0]==0x54455354 and actual[1:4]==expected,(name,actual)
+    assert actual[9:11]==(bool(repair and not fail_at),repair),(name,actual)
     assert not actual[11], f'Commit test failed at line {actual[11]}'
+    if '2' in str(repair): assert actual[12]==(0x10 if lynx else 0)
+    if '1' in str(repair): assert actual[13]==zlib.crc32(goodmap)
+    if repair and repair!=2: assert actual[14]==zlib.crc32(directory)
+    if missing: assert actual[15]==zlib.crc32(goodmap)
+    assert not actual[16], f'Allocator test failed at line {actual[16]}'
+    assert not actual[17], f'Native install / format failed at line {actual[17]}'
     assert actual[5:7]==(1,0)
     assert actual[7]==0, f'Patch check failed at nor_test.c line {actual[7]}'
     assert actual[8] == bool(expected[0] and any(e[1] == 64 for e in entries))
     if entries and expected[0]:assert actual[4]==min(e[1] for e in entries)
+    print(name,'passed')
     dll.retro_unload_game()
 
 test('empty',[],(1,0,0x800000))
+test('padding verify failure',[],(1,0,0x800000),stuck=True)
 test('populated',[(0,64,64),(1,128,128)],(1,2,256<<17))
 test('first game deleted',[(1,128,8)],(1,1,64<<17))
 test('fragmented',[(1,98,2),(8,64,16)],(1,2,80<<17))
@@ -92,9 +128,24 @@ test('zero size',[(0,64,0)],(0,0,0))
 test('reserved area',[(0,0,2)],(0,0,0))
 test('overflow',[(0,1023,2)],(0,0,0))
 test('overlap',[(0,64,8),(1,70,8)],(0,0,0))
-test('map mismatch',[(0,64,2)],(0,0,0),True)
+test('map mismatch',[(0,64,2)],(0,0,0),True,repair=13)
 test('erased',[],(0,0,0),erased=True)
-for cut,repair in [('map',13),('primary',3),('mode',23),('both',0),('header',0),('map-bit',31)]:
+for cut,repair in [('map',1),('primary',3),('primary-byte',3),('mirror-byte',1),
+                   ('mode',2),('both',0),('header',0),('map-bit',1)]:
     test(cut,[(0,64,2)],(0,0,0),badmap=cut=='map-bit',cut=cut,repair=repair)
 test('sealed',[(0,64,2)],(1,1,66<<17),cut='valid')
+test('newer valid mirror wins',[(0,64,2)],(0,0,0),cut='split',repair=3)
+test('restore primary before map',[(0,64,2)],(0,0,0),cut='primary',badmap=True,repair=31)
+test('keep sole mirror on failure',[(0,64,2)],(0,0,0),cut='primary',badmap=True,repair=3,fail_at=3)
+test('keep sole primary on failure',[(0,64,2)],(0,0,0),cut='mirror-byte',repair=1,fail_at=1)
+test('mirror repair preserves order',[(0,66,2),(1,64,2)],(0,0,0),cut='mirror-byte',repair=1)
+test('legacy Lynx stale mode',[(0,64,2)],(0,0,0),mode=0x31,lynx=True,repair=2)
+test('legacy Lynx correct mode',[(0,64,2)],(1,1,66<<17),lynx=True)
+for slot in range(3):
+    for fill in (0,255):
+        test(f'legacy missing slot {slot}, fill {fill}',[(0,64,2),(1,66,2),(2,68,2)],
+             (0,0,0),missing=(slot,fill))
+for cut in (None,'valid'):
+    test(f'odd start {cut}',[(0,65,2)],(0,0,0),cut=cut)
+    test(f'odd length {cut}',[(0,64,1)],(0,0,0),cut=cut)
 dll.retro_deinit()

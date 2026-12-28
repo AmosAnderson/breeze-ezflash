@@ -97,9 +97,6 @@ CHEAT_Return_address_L:
 	.ltorg 			@;return address need modify
 @;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 @;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-spend_0x80:
-	.word 0x0203FE00   @; default
-@;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
     .global Hook_flags
 Hook_flags:
     .word 0
@@ -205,13 +202,15 @@ reset_code:
 	strh r0,[r6]
 	strh r1,[r7]
 
-	lsl r1,r0,#11 @;#0x4000000
-	sub r1,r1,#8  @;#0x3FFFFFA
-	mov r0,#0xfc  @;#252 r0
-	str r0,[r1]   @;#0x3FFFFFA (mirror of #0x3007FFA
+	@ SoftReset uses this byte to choose ROM (0) or EWRAM (1).
+	ldr r1,=0x03007ffa
+	mov r0,#0
+	strb r0,[r1]
+	mov r0,#0xfc
 	swi 0x01
 	swi 0x00
-	.align	
+	.align
+	.ltorg  @ Copy the address literal to EWRAM with the reset routine.
 reset_end:
 @;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 	.arm

@@ -48,12 +48,18 @@ int __wrap_WriteFlash_with64word(u32 a,u8 *p,u32 n) {
 }
 int __wrap_bzVerify(void) {return 1;}
 int __wrap_bzCompareBlock(u32 a,const u8 *p) {
-    if(a!=BASE+checked || written!=checked+BLOCK) error=__LINE__;
+    if(a!=BASE+checked || erased!=checked+BLOCK || memcmp(p,EXPECTED+checked,BLOCK))error=__LINE__;
+    if(written==checked) {
+        // An unused second half of a 256 KiB allocation only needs erasing.
+        if(erased!=CONFIG[1])error=__LINE__;
+        for(unsigned i=0;i<BLOCK;i++)if(p[i]!=255)error=__LINE__;
+    } else if(written!=checked+BLOCK)error=__LINE__;
     checked+=BLOCK;
     return checked/BLOCK!=CONFIG[2];
 }
 int __wrap_CommitCatalog(void) {
     FM_NOR_FS *entry=pNorFS;
+    if(checked!=CONFIG[1] || erased!=checked)error=__LINE__;
     if(entry->rompage!=64 || entry->filesize!=CONFIG[1] ||
        entry->savemode!=0xee || entry->reserved1!=CONFIG[0]) error=__LINE__;
     if(CONFIG[2]==8)return 0;

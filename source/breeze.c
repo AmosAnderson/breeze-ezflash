@@ -16,6 +16,7 @@ extern u16 gl_show_Thumbnail;
 extern char currentpath_temp[];
 extern u32 Load_Thumbnail(char *);
 extern u32 Check_file_type(char *);
+extern u32 Get_savefilesize(BYTE mode);
 extern void SD_list_L_START(u32,u32,u32);
 extern void Show_MENU(u32,PAGE_NUM,u32,u32,u32,u32);
 extern void Show_MENU_btn(void);
@@ -38,7 +39,7 @@ struct prefs {
 };
 static struct prefs pref EWRAM_BSS;
 static u16 sdpos,norpos;
-static u8 limited;
+static unsigned sdPart,sdParts,longNames;
 u16 bzAccent=RGB(12,29,27), bzFocus=RGB(2,13,16);
 int bzDemo;
 static const char *const stores[]={"/BREEZE/A.DAT","/BREEZE/B.DAT"};
@@ -69,7 +70,43 @@ void bzNotice(const char *s,const char *t) {
     dialog(s,t,"B  Back");
     while(!(press()&KEY_B)){}
 }
+// Show the whole path before enabling confirmation, including the extension.
+int bzConfirmFile(const char *heading,const char *prompt,const char *path) {
+    const char *start=path;
+    for(;;) {
+        const char *next=start;
+        Clear(0,0,240,160,BZ_BG,1);
+        panel(5,4,230,152);
+        DrawHZText12((char*)heading,36,12,10,bzAccent,1);
+        if(prompt)DrawHZText12((char*)prompt,36,12,25,BZ_INK,1);
+        for(int row=0;row<7 && *next;row++) {
+            char line[37];
+            int n=0;
+            while(*next && n<36) {
+                u8 ch=*next;
+                if(ch>=0x81 && ch<=0xfe && next[1]) {
+                    if(n==35)break;
+                    line[n++]=*next++;
+                }
+                line[n++]=*next++;
+            }
+            line[n]=0;
+            bzText(line,12,41+row*13,BZ_INK);
+        }
+        bzText(*next?"A  More                 B  Cancel":
+               start==path?"A  Confirm              B  Cancel":
+               "A  Confirm   Left  Prev   B  Cancel",12,138,BZ_MUTED);
+        unsigned k=press();
+        if(k&KEY_B)return 0;
+        if(k&KEY_LEFT)start=path;
+        else if(k&KEY_A) {
+            if(!*next)return 1;
+            start=next;
+        }
+    }
+}
 int bzConfirm(const char *s,const char *t) {
+    if(strlen(t)>34)return bzConfirmFile(s,NULL,t);
     dialog(s,t,"A  Confirm           B  Cancel");
     for(;;){unsigned k=press();if(k&KEY_B)return 0;if(k&KEY_A)return 1;}
 }
@@ -107,6 +144,7 @@ void bzResetState(void) {
     memset(&pref,0,sizeof pref);
     pref.clean=1; pref.speed=1; pref.verify=1; pref.art=gl_show_Thumbnail;
     sdpos=norpos=0;
+    sdPart=longNames=0;sdParts=1;
 }
 static u32 check(struct prefs *v) {
     return crc32((unsigned char*)v,__builtin_offsetof(struct prefs,check));
@@ -151,8 +189,26 @@ static void apply(void) {
     setRepeat(pref.speed==0?22:pref.speed==1?16:11,pref.speed==0?6:pref.speed==1?3:2);
 }
 int bzVerify(void) {return pref.verify;}
+// FatFs uppercases decoded characters. A CP936 trail byte can itself
+// look like an ASCII letter, so comparing individual bytes merges names.
+static DWORD nameChar(const char **p) {
+    unsigned c=(u8)*(*p)++;
+    if(c>=0x81 && c<=0xfe) {
+        if(!**p)return 0;
+        c=(c<<8)|(u8)*(*p)++;
+    }
+    if(c<128)return c>='a' && c<='z' ? c-32 : c;
+    return ff_wtoupper(ff_oem2uni(c,FF_CODE_PAGE));
+}
+int bzNameEqual(const char *a,const char *b) {
+    while(*a && *b) {
+        DWORD x=nameChar(&a),y=nameChar(&b);
+        if(!x || x!=y)return 0;
+    }
+    return !*a && !*b;
+}
 static int installed(const char *s) {
-    for(u32 i=0;i<game_total_NOR;i++) if(!strcasecmp(pNorFS[i].filename,s))return i;
+    for(u32 i=0;i<game_total_NOR;i++) if(bzNameEqual(pNorFS[i].filename,s))return i;
     return -1;
 }
 int bzDuplicate(const char *name) {
@@ -201,12 +257,23 @@ void bzSpace(void) {
     for(int i=0;i<960;i++)Clear(24+i%96*2,57+i/96*4,2,3,NOR_FAT_buffer[i]?bzAccent:RGB(7,10,15),1);
     sprintf(line,"Free          %lu KiB",free*128);bzText(line,9,101,BZ_INK);
     sprintf(line,"Largest gap   %lu KiB",best*128);bzText(line,9,117,BZ_INK);
-    bzText("B  Back",9,143,BZ_MUTED);
-    while(!(press()&KEY_B)){}
+    int retry=!bzDemo && !game_total_NOR;
+    bzText(retry?"A  Erase / retry          B  Back":"B  Back",9,143,BZ_MUTED);
+    for(;;) {
+        unsigned k=press();
+        if(k&KEY_B)return;
+        if(retry && (k&KEY_A)) {
+            if(bzConfirm("Erase ALL games on NOR?","This cannot be undone.")) {
+                FormatNor();
+                Check_NOR_flash();
+            }
+            return;
+        }
+    }
 }
 void bzRecent(char *file) {
     int i=0;
-    while(i<RECENTS-1 && strcmp(pref.recent[i],file))i++;
+    while(i<RECENTS-1 && !bzNameEqual(pref.recent[i],file))i++;
     if(!i)return;
     memmove(pref.recent+1,pref.recent,100*i);
     strcpy(pref.recent[0],file);
@@ -240,7 +307,8 @@ static int full(char *dst,int page,unsigned index) {
     return snprintf(dst,MAXPATH,"%s%s%s",currentpath,strcmp(currentpath,"/")?"/":"",s)<MAXPATH;
 }
 static int favorite(const char *key) {
-    for(int i=0;i<MAX_FAV;i++)if(!strcmp(key,pref.favorites[i]))return i;
+    if(!*key)return -1;
+    for(int i=0;i<MAX_FAV;i++)if(bzNameEqual(key,pref.favorites[i]))return i;
     return -1;
 }
 static void toggle(const char *key) {
@@ -320,9 +388,13 @@ static void footer(int page,int pos,int count) {
     if(page==NOR_list && !nor_error){
         u32 free,best;usage(&free,&best);
         sprintf(msg,"%luM free  %luM max",free/8,best/8);
-    }else sprintf(msg,"%d / %d%s",count?pos+1:0,count,limited?"  Limit":"");
+    }else if(page==SD_list && sdParts>1)
+        sprintf(msg,"%d/%d  Part %u/%u",pos+1,count,sdPart+1,sdParts);
+    else sprintf(msg,"%d / %d%s",count?pos+1:0,count,page==SD_list && longNames?" Long names":"");
     bzText(msg,7,146,bzAccent);
-    bzText("A Open  Start Menu",127,146,BZ_INK);
+    if(page==SD_list && (sdParts>1 || longNames))
+        bzText(longNames?"Start  Limits":"Start  Parts",153,146,longNames?BZ_GOLD:BZ_INK);
+    else bzText("A Open  Start Menu",127,146,BZ_INK);
 }
 static void draw(int page,int pos,int top,int count) {
     bzHeader(page);
@@ -384,32 +456,70 @@ static void options(void) {
         apply();
     }
 }
-static void refresh(void) {
+// Keep bounded RAM use while making every directory entry reachable. Each
+// part holds up to 256 folders and 512 files, naturally sorted within the part.
+// For a saved path or the parent folder we locate its part on the first pass.
+static void refreshFind(const char *target) {
     if(bzDemo)return;
-    limited=0;
     Check_NOR_flash();
-    DIR dir;FILINFO file;
-    folder_total=game_total_SD=0;
-    if(f_chdir(currentpath)!=FR_OK){strcpy(currentpath,"/");f_chdir("/");}
-    if(f_opendir(&dir,currentpath)!=FR_OK){bzNotice("Cannot open folder","Check the microSD");return;}
+    if(f_chdir(currentpath)!=FR_OK){strcpy(currentpath,"/");f_chdir("/");sdPart=0;}
     for(;;) {
-        if(f_readdir(&dir,&file)!=FR_OK){bzNotice("Directory read failed","Check the microSD");break;}
-        char *s=file.fname;
-        if(!*s)break;
-        if((file.fattrib&(AM_HID|AM_SYS)) || *s=='.')continue;
-        if((!strcmp(currentpath,"/") || !strcasecmp(currentpath,"/SAVER")) && !strcasecmp(s,"BREEZE"))continue;
-        if(strlen(s)>=100){limited=1;continue;}
-        if(file.fattrib&AM_DIR){
-            if(folder_total>=MAX_folder){limited=1;continue;}
-            strcpy(pFolder[folder_total++].filename,s);
-        }else{
-            if(game_total_SD>=MAX_files){limited=1;continue;}
-            strcpy(pFilename_buffer[game_total_SD].filename,s);
-            pFilename_buffer[game_total_SD++].filesize=file.fsize;
+        DIR dir;FILINFO file;
+        unsigned dirs=0,files=0,desired=sdPart;
+        folder_total=game_total_SD=longNames=0;
+        sdParts=1;
+        if(f_opendir(&dir,currentpath)!=FR_OK){bzNotice("Cannot open folder","Check the microSD");return;}
+        int systemFolder=!strcmp(currentpath,"/") || !strcasecmp(currentpath,"/SAVER");
+        for(;;) {
+            if(f_readdir(&dir,&file)!=FR_OK){bzNotice("Directory read failed","Check the microSD");break;}
+            char *s=file.fname;
+            if(!*s)break;
+            if((file.fattrib&(AM_HID|AM_SYS)) || *s=='.')continue;
+            if(systemFolder && !strcasecmp(s,"BREEZE"))continue;
+            if(strlen(s)>=100){longNames++;continue;}
+            int folder=file.fattrib&AM_DIR;
+            unsigned part=folder?dirs++/MAX_folder:files++/MAX_files;
+            if(part>=sdParts)sdParts=part+1;
+            if(target && bzNameEqual(s,target))desired=part;
+            if(part!=sdPart)continue;
+            if(folder)strcpy(pFolder[folder_total++].filename,s);
+            else {
+                strcpy(pFilename_buffer[game_total_SD].filename,s);
+                pFilename_buffer[game_total_SD++].filesize=file.fsize;
+            }
         }
+        f_closedir(&dir);
+        if(desired>=sdParts)desired=sdParts-1; // Last entry in the last part was deleted.
+        if(desired==sdPart)break;
+        sdPart=desired;
+        target=NULL;
     }
-    f_closedir(&dir);
     Sort_folder(folder_total);Sort_file(game_total_SD);
+}
+static void refresh(void) {refreshFind(NULL);}
+static void changePart(unsigned part,int last) {
+    sdPart=part;
+    refresh();
+    unsigned total=folder_total+game_total_SD;
+    sdpos=last && total ? total-1 : 0;
+}
+static void folderInfo(void) {
+    char msg[48];
+    Clear(0,0,240,160,BZ_BG,1);
+    panel(6,10,228,140);
+    sprintf(msg,"SD FOLDER    Part %u of %u",sdPart+1,sdParts);
+    bzText(msg,12,19,bzAccent);
+    bzText("Per part in SD directory order",12,40,BZ_INK);
+    bzText("256 folders and 512 files",12,54,BZ_INK);
+    sprintf(msg,"Names over 99 bytes skipped  %u",longNames);
+    bzText(msg,12,75,longNames?BZ_GOLD:BZ_MUTED);
+    if(sdParts>1)bzText("Left / Right at list ends",12,94,BZ_INK);
+    bzText(sdParts>1?"A  Next part             B  Back":"B  Back",12,128,BZ_MUTED);
+    for(;;) {
+        unsigned k=press();
+        if(k&KEY_B)return;
+        if(sdParts>1 && (k&KEY_A)){changePart((sdPart+1)%sdParts,0);return;}
+    }
 }
 static int jump(const char *key,int *page) {
     if(*key=='#') {
@@ -420,17 +530,18 @@ static int jump(const char *key,int *page) {
     const char *s=strrchr(key,'/');
     if(!s || *key!='/' || s-key>=MAX_path_len)return 0;
     char old[MAX_path_len];strcpy(old,currentpath);
+    unsigned oldPart=sdPart;
     size_t n=s-key?s-key:1;
     memcpy(currentpath,key,n);currentpath[n]=0;
-    refresh();
+    refreshFind(s+1);
     // If refresh fell back to /, a same-named file there is not this favorite.
     if(strlen(currentpath)==n && !memcmp(currentpath,key,n)) {
         for(unsigned i=folder_total;i<folder_total+game_total_SD;i++) {
-            if(strcmp(item(SD_list,i),s+1))continue;
+            if(!bzNameEqual(item(SD_list,i),s+1))continue;
             sdpos=i;*page=SD_list;return 1;
         }
     }
-    strcpy(currentpath,old);refresh();return 0;
+    strcpy(currentpath,old);sdPart=oldPart;refresh();return 0;
 }
 static void recall(int recent,int *page) {
     const char *names[RECENTS];
@@ -448,8 +559,11 @@ static void recall(int recent,int *page) {
     if(k<0)return;
     char key[MAXPATH];
     snprintf(key,sizeof key,"%s%s",recent?"#":"",keys[k]);
+    int inspect=strlen(names[k])>33;
+    for(int i=0;i<n;i++)if(i!=k && bzNameEqual(names[i],names[k]))inspect=1;
+    if(inspect && !bzConfirmFile(recent?"Open recent game?":"Open favorite?",NULL,key))return;
     if(!jump(key,page)){
-        if(!recent && bzConfirm("Game missing","Remove this favorite?"))toggle(key);
+        if(!recent && bzConfirmFile("Game missing","Remove this favorite?",key))toggle(key);
         else if(recent)bzNotice("No longer installed","Check NOR");
     }
 }
@@ -459,13 +573,22 @@ static void quick(int *page,unsigned idx,int count) {
     char key[MAXPATH]={0};
     if(game)game=full(key,*page,idx);
     const char *choices[]={"Favorites","Recently played",
-        favorite(key)>=0?"Remove favorite":"Add favorite","Restore save","NOR storage","Breeze settings","About Breeze"};
-    int row=list("LIBRARY",choices,7,0);
+        !game?"Favorite unavailable":favorite(key)>=0?"Remove favorite":"Add favorite",
+        game?"Restore save":"Restore unavailable","NOR storage","Breeze settings","About Breeze",
+        longNames?"Folder limits / parts":"Next SD part"};
+    int parts=*page==SD_list && (sdParts>1 || longNames);
+    int row=list("LIBRARY",choices,7+parts,0);
+    if(row==7)folderInfo();
     if(row==0 || row==1)recall(row,page);
-    if(row==2 || row==3){
-        if(!game)bzNotice("Select a game first","Highlight a game and press Start");
-        else if(row==2)toggle(key);
-        else bzSaveRestore(item(*page,idx));
+    if(game && (row==2 || row==3)){
+        if(row==2)toggle(key);
+        else {
+            const char *file=item(*page,idx);
+            int nor=*page==NOR_list ? (int)idx : installed(file);
+            u32 expected=Check_file_type((char*)file) ? 65536 : BZ_UNKNOWN_SIZE;
+            if(nor>=0)expected=Get_savefilesize(pNorFS[nor].reserved1 ? 0xee : pNorFS[nor].savemode);
+            bzSaveRestore(file,expected);
+        }
     }
     if(row==4){bzSpace();refresh();}
     if(row==5)options();
@@ -526,6 +649,14 @@ void bzBrowser(int demo) {
                     !Check_file_type((char*)item(page,*pos)),(tick-80)/10);
             continue;
         }
+        if(page==SD_list && sdParts>1) {
+            if((k&KEY_LEFT) && !*pos && sdPart) {
+                changePart(sdPart-1,1);dirty=1;continue;
+            }
+            if((k&KEY_RIGHT) && *pos+1==count && sdPart+1<sdParts) {
+                changePart(sdPart+1,0);top=0;dirty=1;continue;
+            }
+        }
         int before=*pos;
         if(k&KEY_UP){if(*pos)(*pos)--;}
         else if(k&KEY_DOWN){if(*pos+1<count)(*pos)++;}
@@ -568,14 +699,15 @@ void bzBrowser(int demo) {
             char old[MAX_path_len];strcpy(old,currentpath);
             char *p=strrchr(currentpath,'/');
             if(p)p[p==currentpath]=0;
-            refresh();sdpos=0;
-            for(u32 i=0;i<folder_total;i++)if(!strcmp(item(SD_list,i),strrchr(old,'/')+1))sdpos=i;
+            const char *name=strrchr(old,'/')+1;
+            refreshFind(name);sdpos=0;
+            for(u32 i=0;i<folder_total;i++)if(bzNameEqual(item(SD_list,i),name))sdpos=i;
         }else if((down&KEY_A)&&count){
             char key[MAXPATH];
             if(!full(key,page,*pos))continue;
             if(page==SD_list && *pos<folder_total){
                 if(strlen(key)>=MAX_path_len || f_chdir(key)!=FR_OK){bzNotice("Cannot open folder","Check folder name and path");continue;}
-                strcpy(currentpath,key);sdpos=top=0;refresh();continue;
+                strcpy(currentpath,key);sdpos=top=sdPart=0;refresh();continue;
             }
             if(strcmp(key,pref.last)){strcpy(pref.last,key);persist();}
             if(page==SD_list) {

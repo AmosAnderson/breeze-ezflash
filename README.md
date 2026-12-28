@@ -1,9 +1,9 @@
 # Breeze for EZ-FLASH Air
 
-**Breeze 0.10 / T10** is an experimental kernel for cartridges already on
+**Breeze 0.11 / T11** is an experimental kernel for cartridges already on
 FW5. Hardware testing is pending. The package contains no FPGA update.
 
-T10 is a local test build. Before upgrading, finish pending backups and
+T11 is a local test build. Before upgrading, finish pending backups and
 copy the entire `SAVER` directory to a computer. Read the
 [save migration and recovery guide](EMULATORS.md#save-migration-and-recovery).
 
@@ -13,7 +13,7 @@ the setup guide, checker, checksum and notices. Obtain emulators separately.
 
 ## Bring your own emulators
 
-The default T10 kernel accepts compatible cartridge builds without
+The default T11 kernel accepts compatible cartridge builds without
 per-version approval. Supply only the files you need in `/BREEZE/EMU/`.
 Breeze installs a copy with each game in NOR. Existing installations and
 native GBA games need no emulator files on the card.
@@ -32,13 +32,13 @@ legacy PocketNES builds receive an RTC patch.
 - [Set up the card, switch builds and protect saves](EMULATORS.md)
 - [Check a build and review the exact header rules](EMULATORS.md#check-before-installing)
 - [Game and BIOS append formats](EMULATORS.md#appended-data-formats)
-- [Build T10 and run the tests](preview/README.md)
+- [Build T11 and run the tests](preview/README.md)
 - [How Breeze writes games to NOR](preview/README.md#external-emulator-loader)
 - [Version history and changelog](CHANGELOG.md)
 
 Run `python preview/package.py` from the repository root with the
 [local dependencies](preview/README.md#build-and-run-the-standard-tests)
-installed. Use `build/Breeze-0.10-T10/ezairkernel.bin` for the FW5 update.
+installed. Use `build/Breeze-0.11-T11/ezairkernel.bin` for the FW5 update.
 The older T7 download below still uses embedded emulators.
 
 ## Previous release

@@ -224,7 +224,7 @@ static u16 firstMode(void)
     return 0;
 }
 
-static int writePrimary(Catalog *catalog)
+static int syncMode(void)
 {
     u16 settings[256];
     u16 mode=firstMode();
@@ -233,7 +233,19 @@ static int writePrimary(Catalog *catalog)
         settings[address_saveMODE]=mode;
         if(!Save_SET_info(settings,sizeof settings)) return 0;
     }
-    return Save_info_2_NOR(NOR_info_offset,(u16*)catalog,sizeof *catalog);
+    return 1;
+}
+
+// Match against an already checksummed directory. Read actual flash words,
+// not just its footer. The emulator installer may be using pReadCache.
+static int sameCatalog(const volatile Catalog *flash,const FM_NOR_FS *entries,u32 sum)
+{
+    if(flash->magic!=CATALOG_V1 || flash->checksum!=sum) return 0;
+    const vu16 *src=(const vu16*)flash->entries;
+    const u16 *expected=(const u16*)entries;
+    for(unsigned i=0;i<sizeof pNorFS/2;i++)
+        if(src[i]!=expected[i]) return 0;
+    return 1;
 }
 
 // Write the complete new state to the map sector FIRST. A valid mirror
@@ -246,10 +258,11 @@ int CommitCatalog(void)
     memcpy(j->copy.entries,pNorFS,sizeof pNorFS);
     j->copy.checksum=crc32((u8*)pNorFS,sizeof pNorFS);
     j->copy.magic=CATALOG_V1;
-    return Save_info_2_NOR(NOR_FAT_offset,(u16*)j,sizeof *j) && writePrimary(&j->copy);
+    return Save_info_2_NOR(NOR_FAT_offset,(u16*)j,sizeof *j) && syncMode() &&
+           Save_info_2_NOR(NOR_info_offset,(u16*)&j->copy,sizeof j->copy);
 }
 
-static int parseCatalog(int rebuild)
+static int parseCatalog(int rebuild,int legacy)
 {
     u8 used[NOR_FAT_SIZE] = {0};
     nor_error = NULL;
@@ -265,7 +278,7 @@ static int parseCatalog(int rebuild)
         u32 first = (u32)item.rompage - (First_game_address >> 17);
         u32 pages = item.filesize >> 17;
         if (first >= NOR_FAT_SIZE || !pages || pages > NOR_FAT_SIZE - first ||
-            (item.filesize & 0x1ffff) || !item.filename[0] ||
+            (item.rompage & 1) || (item.filesize & 0x3ffff) || !item.filename[0] ||
             !memchr(item.filename, 0, sizeof item.filename))
             return invalid_catalog("Invalid NOR entry");
         for (u32 n = first; n < first + pages; ++n) {
@@ -282,6 +295,11 @@ static int parseCatalog(int rebuild)
         pNorFS[j] = item;
         gl_norOffset += item.filesize;
     }
+    // Without a seal, an occupied page with no owner can indicate a lost
+    // directory entry. Never make that page available during map repair.
+    if(legacy)
+        for(unsigned i=0;i<NOR_FAT_SIZE;i++)
+            if(NOR_FAT_buffer[i] && !used[i]) return invalid_catalog("Unclaimed NOR pages");
     if(rebuild) memcpy(NOR_FAT_buffer,used,sizeof used);
     else if (memcmp(used, NOR_FAT_buffer, sizeof used))
         return invalid_catalog("NOR map mismatch");
@@ -293,14 +311,18 @@ u32 Check_NOR_flash(void)
 {
     Read_NORgame_info();
     Read_NOR_FAT_info();
-    if(PRIMARY->magic==CATALOG_V1 || MIRROR->copy.magic==CATALOG_V1) {
+    int sealed=PRIMARY->magic==CATALOG_V1 || MIRROR->copy.magic==CATALOG_V1;
+    if(sealed) {
         u32 sum=crc32((u8*)pNorFS,sizeof pNorFS);
-        if(PRIMARY->magic!=CATALOG_V1 || MIRROR->copy.magic!=CATALOG_V1 ||
-           PRIMARY->checksum!=sum || MIRROR->copy.checksum!=sum ||
-           Read_SET_info(address_saveMODE)!=firstMode())
+        if(PRIMARY->magic!=CATALOG_V1 || PRIMARY->checksum!=sum ||
+           !sameCatalog(&MIRROR->copy,pNorFS,sum))
             return invalid_catalog("NOR recovery needed");
     }
-    return parseCatalog(0);
+    if(!parseCatalog(0,!sealed)) return 0;
+    int owner=game_total_NOR && pNorFS[0].rompage==(First_game_address>>17);
+    if((sealed || owner) && Read_SET_info(address_saveMODE)!=firstMode())
+        return invalid_catalog("Mode B sync needed");
+    return 1;
 }
 
 static int IWRAM_CODE headerPresent(u32 address)
@@ -325,15 +347,22 @@ int RepairCatalog(void)
         ((u16*)j)[i]=((const vu16*)MIRROR)[i];
     int mirror=j->copy.magic==CATALOG_V1 &&
         j->copy.checksum==crc32((u8*)j->copy.entries,sizeof pNorFS);
+    int legacy=0, primary=0;
     if(mirror) {
+        primary=sameCatalog(PRIMARY,j->copy.entries,j->copy.checksum);
         memcpy(pNorFS,j->copy.entries,sizeof pNorFS);
-        memcpy(NOR_FAT_buffer,j->map,NOR_FAT_SIZE);
-        if(!parseCatalog(1)) return 0;
     } else {
         Read_NORgame_info();
-        int sealed=PRIMARY->magic==CATALOG_V1;
-        if(sealed && PRIMARY->checksum!=crc32((u8*)pNorFS,sizeof pNorFS)) return 0;
-        if(!sealed) {
+        legacy=PRIMARY->magic!=CATALOG_V1;
+        if(!legacy) {
+            u32 sum=crc32((u8*)pNorFS,sizeof pNorFS);
+            if(PRIMARY->checksum!=sum) return 0;
+            // Preserve the verified order before parseCatalog sorts for display.
+            memcpy(j->copy.entries,pNorFS,sizeof pNorFS);
+            j->copy.checksum=sum;
+            j->copy.magic=CATALOG_V1;
+            primary=1;
+        } else {
             if(MIRROR->copy.magic==CATALOG_V1) return 0;
             // A partially erased legacy directory has no checksum. Never
             // infer that a missing entry means its blocks can be reused.
@@ -344,13 +373,17 @@ int RepairCatalog(void)
                 for(unsigned j=0;j<sizeof *item;j++) if(bytes[j]) return 0;
             }
         }
-        if(!parseCatalog(1) || (!sealed && !game_total_NOR)) return 0;
     }
+    memcpy(NOR_FAT_buffer,j->map,NOR_FAT_SIZE);
+    if(!parseCatalog(1,legacy) || (legacy && !game_total_NOR)) return 0;
     for(unsigned i=0;i<game_total_NOR;i++)
         if(!headerPresent((u32)pNorFS[i].rompage<<17)) return 0;
-    if(!mirror) return CommitCatalog();
-    if(!writePrimary(&j->copy)) return 0;
-    if(!memcmp(j->map,NOR_FAT_buffer,NOR_FAT_SIZE)) return 1;
+    int mapChanged=memcmp(j->map,NOR_FAT_buffer,NOR_FAT_SIZE)!=0;
+    if(legacy) return mapChanged ? CommitCatalog() : syncMode();
+    if(!syncMode()) return 0;
+    if(!primary && !Save_info_2_NOR(NOR_info_offset,(u16*)&j->copy,sizeof j->copy))
+        return 0;
+    if(mirror && !mapChanged) return 1;
     // The sealed primary is now safe even if rebuilding the map fails.
     memcpy(j->map,NOR_FAT_buffer,NOR_FAT_SIZE);
     return Save_info_2_NOR(NOR_FAT_offset,(u16*)j,sizeof *j);
@@ -359,12 +392,13 @@ int RepairCatalog(void)
 u32 Find_NOR_space(u32 needsize)
 {
     if (nor_error || game_total_NOR >= MAX_NOR || !needsize ||
-        (needsize & 0x1ffff)) return 0;
+        (needsize & 0x3ffff)) return 0;
     u32 pages = needsize >> 17, run = 0;
-    for (u32 i = 0; i < NOR_FAT_SIZE; ++i) {
-        run = NOR_FAT_buffer[i] ? 0 : run + 1;
+    // Bit zero of the page register is the OS/game mode selector.
+    for (u32 i = 0; i + 1 < NOR_FAT_SIZE; i += 2) {
+        run = NOR_FAT_buffer[i] || NOR_FAT_buffer[i+1] ? 0 : run + 2;
         if (run == pages) {
-            u32 first = i + 1 - pages;
+            u32 first = i + 2 - pages;
             memset(NOR_FAT_buffer + first, 0xff, pages);
             return First_game_address + (first << 17);
         }
@@ -417,6 +451,8 @@ u32 IWRAM_CODE Loadfile2NOR(TCHAR *filename, u32 NORaddress,u16 have_patch,u8 SA
                 f_close(&gfile);
                 return 5;
             }
+            int status=CheckNorIrq(&gfile,filesize);
+            if(status) { f_close(&gfile); return status; }
         }
         if (f_lseek(&gfile,0) != FR_OK) { f_close(&gfile); return 1; }
         fileneedsize = (writeSize + 0x3ffff) & ~0x3ffffu;
@@ -463,7 +499,7 @@ u32 IWRAM_CODE Loadfile2NOR(TCHAR *filename, u32 NORaddress,u16 have_patch,u8 SA
 			if(have_patch){
 				if((gl_reset_on==1) || (gl_cheat_on==1))		    
 				{
-					PatchInternal((u32*)pReadCache,0x20000,blocknum);	
+					PatchInternal((u32*)pReadCache,want,blocknum);
 					GBApatch_NOR((u32*)pReadCache,0x20000,blocknum);//some nes need check				
 				}
 			}
@@ -480,6 +516,15 @@ u32 IWRAM_CODE Loadfile2NOR(TCHAR *filename, u32 NORaddress,u16 have_patch,u8 SA
 
 		}
         f_close(&gfile);
+        // A deleted game may leave data in the second half of the last
+        // allocation. Expose erased bytes throughout the advertised size.
+        if(blocknum<fileneedsize) {
+            if(!Block_Erase(Write2Addr+blocknum)) return 4;
+            if(bzVerify()) {
+                memset(pReadCache,0xff,0x20000);
+                if(!bzCompareBlock(Write2Addr+blocknum,pReadCache)) return 4;
+            }
+        }
         bzWriteProgress(writeSize,writeSize);
         return CommitCatalog() ? 0 : 4;
 	}		

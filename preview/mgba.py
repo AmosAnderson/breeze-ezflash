@@ -20,7 +20,7 @@ def video(p,w,h,pitch):
 def poll():pass
 @CFUNCTYPE(c_int16,c_uint,c_uint,c_uint,c_uint)
 def state(port,device,index,id):
- return int(id==held and port==0)
+ return int(port==0 and (id in held if isinstance(held,tuple) else id==held))
 @CFUNCTYPE(c_size_t,c_void_p,c_size_t)
 def audio(p,n):return n
 @CFUNCTYPE(None,c_int16,c_int16)

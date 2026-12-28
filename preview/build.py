@@ -34,6 +34,11 @@ objs=[]
 for f in [crt/'gba_crt0.s']+list((lib/'src').glob('*.s'))+[lib/'src'/x for x in ['CpuSet.c','input.c','interrupt.c','IntrWait.c']]+[f for f in P('source').rglob('*') if f.suffix in ('.c','.s')]:
  o=out/(('lib_' if f.is_absolute() else '')+f.name+'.o')
  run(gcc,*flags,'-c',f,'-o',o)
+ if nor_test and f.name=='NORflash_OP.c':
+  # These flash operations are defined in the same object as their callers,
+  # so --wrap cannot replace them. Only the fixture supplies strong versions.
+  run(gcc.replace('gcc.exe','objcopy.exe'),'--weaken-symbol=Chip_Reset',
+      '--weaken-symbol=Block_Erase','--weaken-symbol=WriteFlash_with64word',o)
  if f.name!='Reset.s':objs.append(o)
 spec=out/'gba.specs'
 # The portable GCC distribution lacks devkitARM's sync-none.specs and heap symbol.
@@ -42,9 +47,11 @@ spec.write_text(f"*link:\n+ -T {(crt/'gba_cart.ld').as_posix()} --gc-sections\n\
 if preview:
  objs += [P('preview/menu.c')]+['-Wl,--wrap='+f for f in 'main Load_Thumbnail rtc_get rtc_enable rtc_disenable rtc_set Read_SET_info Save_SET_info'.split()]
 if nor_test:
- objs += [P('preview/nor_test.c')]+['-Wl,--wrap='+f for f in 'main Read_SET_info Read_S98NOR_ID Save_info_2_NOR Save_SET_info'.split()]
+ wraps = 'main Read_SET_info Read_S98NOR_ID Save_info_2_NOR Save_SET_info'
+ wraps += ' f_open f_read f_lseek f_close bzVerify bzNotice keysDown keysHeld'
+ objs += [P('preview/nor_test.c')]+['-Wl,--wrap='+f for f in wraps.split()]
 if save_test:
- objs += [P('preview/save_test.c')]+['-Wl,--wrap='+f for f in 'main disk_read disk_write get_fattime SetRampage ReadSram WriteSram Bank_Switching Save_sav_info bzNotice bzConfirm'.split()]
+ objs += [P('preview/save_test.c')]+['-Wl,--wrap='+f for f in 'main disk_read disk_write get_fattime SetRampage ReadSram WriteSram Bank_Switching Read_sav_info Save_sav_info bzNotice bzConfirm bzConfirmFile f_rename'.split()]
 if art_test:
  objs += [P('preview/art_test.c')]+['-Wl,--wrap='+f for f in 'main disk_read disk_write get_fattime rtc_enable rtc_gettime rtc_disenable'.split()]
 if emu_test:
@@ -67,10 +74,10 @@ print(run(gcc.replace('gcc.exe','size.exe'),elf))
 
 if preview:
  data=bytearray((out/'demo.gba').read_bytes())
- data[0xa0:0xb0]=b'BREEZE T10  ' + b'APVE'
+ data[0xa0:0xb0]=b'BREEZE T11  ' + b'APVE'
  data[0xbd]=(-sum(data[0xa0:0xbd])-25)&255
  from theme import resource
  image=resource(P('image.bin').read_bytes())
  assert len(data)<0x100000
  data=data.ljust(0x100000,b'\xff')+bytes(0x2648)+image[0x2648:0x94450]
- P('build/Breeze-T10.gba').write_bytes(data)
+ P('build/Breeze-T11.gba').write_bytes(data)

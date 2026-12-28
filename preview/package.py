@@ -1,4 +1,4 @@
-"""Build the Breeze 0.10 / T10 kernel-only update from the repository root."""
+"""Build the Breeze 0.11 / T11 kernel-only update from the repository root."""
 from hashlib import sha256
 from pathlib import Path
 import subprocess
@@ -39,7 +39,7 @@ require(192 < len(code) < 0x100000 and code[:4] == bytes.fromhex("2e0000ea"), "B
 require((b"/BREEZE/EMU/s8gba.gba" in code)==s8, "Unexpected S8 profile")
 for path in (b"/BREEZE/EMU/lodjurgba.gba", b"/BREEZE/EMU/lynxboot.img"):
     require((path in code)==lynx, "Unexpected Lynx profile")
-version = b"Breeze 0.10 / T10" if lynx else b"Breeze T10 / S8" if s8 else b"Breeze T10 / B1"
+version = b"Breeze 0.11 / T11" if lynx else b"Breeze T11 / S8" if s8 else b"Breeze T11 / B1"
 for name in (b"pocketnes.gba", b"jagoombacolor.gba"):
     require(b"/BREEZE/EMU/" + name in code, "Missing external emulator path")
 require(not any(tag in code for tag in (b"PocketNES 2013-", b"PocketNES 2020-", b"Jagoomba Color v")), "Embedded emulator found")
@@ -63,7 +63,7 @@ with TemporaryDirectory(dir="build") as folder:
     package = (work / "ezairkernel.bin").read_bytes()
 require(package == code.ljust(0x100000, b"\0") + assets, "Linker output mismatch")
 require(len(package) == 0x2066A0, "Incorrect update length")
-dest = Path("build/Breeze-0.10-T10" if lynx else "build/Breeze-T10-S8" if s8 else "build/Breeze-T10-B1")
+dest = Path("build/Breeze-0.11-T11" if lynx else "build/Breeze-T11-S8" if s8 else "build/Breeze-T11-B1")
 dest.mkdir(parents=True, exist_ok=True)
 target = dest / "ezairkernel.bin"
 require(not target.exists() or target.read_bytes() == package, "Existing release differs. Use a new version.")
@@ -71,6 +71,28 @@ target.write_bytes(package)
 require(target.read_bytes() == package, "Readback failed")
 digest = sha256(package).hexdigest()
 (dest / "SHA256.txt").write_text(digest + "  ezairkernel.bin\n", encoding="ascii")
-for path in map(Path, ("EMULATORS.md", "LICENSE", "Terminus-OFL.txt", "preview/check_emu.py")):
+# Keep the installer instructions and stand-alone checker paired with this kernel.
+profile = "full" if lynx else "s8" if s8 else "b1"
+guide = Path("EMULATORS.md").read_text(encoding="utf-8")
+guide = guide.replace("Breeze 0.11 / T11", version.decode()).replace("Breeze-0.11-T11", dest.name)
+checker = Path("preview/check_emu.py").read_text(encoding="utf-8")
+checker = checker.replace('PROFILE = "full"', f'PROFILE = "{profile}"')
+if not lynx:
+    guide = guide[:guide.index("### Atari Lynx")] + guide[guide.index("## Troubleshooting"):]
+    guide = guide.replace(", Atari Lynx", "")
+    guide = "".join(line for line in guide.splitlines(True)
+                    if not line.startswith(("| Atari Lynx |", "| LodjurGBA", "| **Missing Lynx",
+                                            "| **Unsupported Lynx", "Lynx also requires",
+                                            "python preview/check_emu.py K:/BREEZE/EMU/lodjur")))
+if not s8:
+    guide = guide[:guide.index("### Game Gear and Master System")] + guide[guide.index("## Troubleshooting"):]
+    guide = guide.replace(", Game Gear, Master System", "")
+    guide = "".join(line for line in guide.splitlines(True)
+                    if not line.startswith(("| Game Gear |", "| Master System |", "| S8GBA", "| **Check Sega")))
+require(version.decode() in guide and dest.name in guide, "Wrong setup guide")
+require(f'PROFILE = "{profile}"' in checker, "Wrong checker profile")
+(dest / "EMULATORS.md").write_text(guide, encoding="utf-8")
+(dest / "check_emu.py").write_text(checker, encoding="utf-8")
+for path in map(Path, ("LICENSE", "Terminus-OFL.txt")):
     (dest / path.name).write_bytes(path.read_bytes())
 print(target, len(package), digest)

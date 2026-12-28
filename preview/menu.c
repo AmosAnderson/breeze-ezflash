@@ -14,7 +14,13 @@ extern void Show_game_num(u32, u32);
 extern u32 Setting_window(void);
 static u16 settings[512] = {[address_auto_save_sel] = 1};
 u16 __wrap_Read_SET_info(u32 index) { return settings[index]; }
-int __wrap_Save_SET_info(u16 *src, u32 size) { memcpy(settings,src,sizeof settings); return 1; }
+int __wrap_Save_SET_info(u16 *src, u32 size) {
+    static int attempted;
+    if(!attempted++ && *(volatile u32*)0x080ffff0==0x4c494146)return 0;
+    if(size>sizeof settings)return 0;
+    memcpy(settings,src,size);
+    return 1;
+}
 void __wrap_rtc_enable(void) {}
 void __wrap_rtc_disenable(void) {}
 static u8 clockData[7] = {0x26,0x12,0x26,6,0x12,0x45,0x00};

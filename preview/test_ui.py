@@ -3,7 +3,7 @@ from PIL import Image
 import mgba
 from mgba import press, dll
 
-mgba.load(bytearray(Path('build/Breeze-T10.gba').read_bytes()))
+mgba.load(bytearray(Path('build/Breeze-T11.gba').read_bytes()))
 def snap(name):
  data,w,h,pitch=mgba.frame
  fmt=mgba.fmt
@@ -93,4 +93,38 @@ press(8)
 snap('Installed')
 
 dll.retro_unload_game()
+def setup(fail=False):
+ rom=bytearray(Path('build/Breeze-T11.gba').read_bytes())
+ if fail:rom[0xffff0:0xffff4]=b'FAIL'
+ mgba.load(rom)
+ mgba.run(74)
+ press(11)
+
+for moves,expected in [
+ ([7,7,4,7,7,7,7], '2026/12/27 12:45:00 SUN'),
+ ([5,5,7,4,4,7,4,4,4,6,6,6], '2024/02/29 12:45:00 THU'),
+ ([4,7,4,7,4,4,4,4,4,4,6,6,6], '2027/01/01 12:45:00 FRI')]:
+ setup()
+ for key in [8,*moves,8]:press(key)
+ verify_date(expected)
+ dll.retro_unload_game()
+print('Automatic weekday, leap day and year rollover OK')
+
+def selections():
+ vram=memoryview(mgba.screen()).cast('H')
+ return [vram[y*240+x]==color('60eddb') for x,y in ((62,55),(134,55),(62,72),(62,89),(134,89))]
+
+for row,edit,later in [
+ (1,[8,8,7,7,8],[5,8,7,8]),     # Reset, then confirm Auto Save
+ (2,[8,8,7,8],[4,8,7,7,8]),     # Auto Save, then confirm Add-ons
+ (3,[8,7,8,7,8],[4,8,7,8])]:    # Mode B, then confirm Auto Save
+ setup(True)
+ before=selections()
+ assert before==[False,False,True,True,False],before
+ for key in [5]*row+edit+[0]:press(key)
+ assert selections()==before,(row,selections())
+ for key in later+[10,11]:press(key)
+ assert selections()==before,(row,selections())
+ dll.retro_unload_game()
+print('Failed Add-ons, Auto Save and Mode B edits stay rejected after a later save')
 dll.retro_deinit()

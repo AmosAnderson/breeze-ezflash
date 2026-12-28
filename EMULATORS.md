@@ -1,9 +1,9 @@
-# External emulators on Breeze 0.10 / T10
+# External emulators on Breeze 0.11 / T11
 
-**T10 accepts compatible builds from any source.** There is no per-build
-approval step. The default T10 kernel supports all six systems below. Earlier
-T8 kernels, including Lynx B2, still check specific binaries. Check Help
-before trying a different build.
+**Supported systems** include native GBA, NES, Game Boy, Game Boy Color, Game Gear, Master System, Atari Lynx.
+Check the Help screen for **Breeze 0.11 / T11**. The supplied checker uses
+the same kernel profile. T11 accepts compatible builds without per-build
+approval. Earlier T8 kernels still check specific binaries.
 
 Breeze reads the emulator during **installation from SD** and writes it
 with the game to NOR. Each install keeps that copy. Changing a file on SD
@@ -24,49 +24,86 @@ Keep games in normal folders outside the hidden `BREEZE` directory.
 | Master System | `Example.sms` | `s8gba.gba` | `S8GE` | `Example.sms.esv` |
 | Atari Lynx | `Example.lnx` | `lodjurgba.gba` | `LODE` | `Example.lnx.esv` |
 
-Lynx also requires your own `/BREEZE/EMU/lynxboot.img`. Keep the spelling
-`jagoombacolor.gba` even if your source directory uses another name.
+Lynx also requires your own `/BREEZE/EMU/lynxboot.img`.
+Keep the spelling `jagoombacolor.gba` even if your source directory uses another name.
 Use extracted files. Limit emulator game filenames to 96 bytes including
 the extension. Use unique filenames across folders.
 
 ## Save migration and recovery
 
-Finish pending backups in the old kernel and copy all of `/SAVER` to
-a computer first. On first launch with an older shared `Example.esv`,
-confirm the copy only for a game that owns that save. Press B to decline,
-then A to start fresh or B again to cancel. T10 preserves the original
-and its old backup slots. New history uses the full ROM name with
-`.esv` appended. To bring over an older backup, copy the corresponding
-file in `/SAVER/Breeze/1`, `2` or `3` to its new name before using
-Restore save. Keep any existing destination safe. An older kernel still
-looks for the shared name and will not see newer progress automatically.
-Shorten and reinstall any older GB, GBC or NES title over 96 bytes.
-If renaming the game, copy its matching save under the new name as well.
+**Finish pending backups in the old kernel before upgrading or downgrading.**
+Copy the entire `/SAVER/` folder to a computer first, including `Breeze`.
+If T11 finds pending emulator data without a known owner, check the target
+name before approving a backup. Keep the card inserted and power stable
+while a file is being written. Recovery cannot guarantee an intact FAT
+filesystem after power loss.
 
-Emulators expect 65536-byte saves. GBA sizes follow the selected protocol.
-Unknown homebrew defaults to 64 KiB. No-save mode leaves files alone.
-For a mismatch, cancel and check the selected mode. Reinstall with the
-correct mode or restore a matching backup. Breeze never silently resizes
-a save. Explicitly restoring a blank slot requires confirmation.
+- A native `Game.gba` uses `Game.sav`. An emulated `Game.gb` uses
+  `Game.gb.esv`. Different folders do not separate saves. Keep names unique.
+  If a name resolves to another file's short FAT alias, stop and check the
+  long filenames on a computer, including the matching `.mde` save mode.
+- T9 used a shared stem for GB, GBC and NES. Its save for `Alpha.gb.nes`
+  has the same filename as the T10 save for `Alpha.gb`. Confirm **Assign
+  save and backups?** only if the existing file and history belong to the
+  displayed game. Press B if unsure. After confirmation an empty file in
+  `/SAVER/Breeze/Owners/` records that choice. Keep these markers with the
+  saves. A claimed name is excluded from legacy imports for other titles.
+- For an older shared `Example.esv`, confirm the copy only for its owner.
+  Breeze can offer a surviving legacy backup if the live file is missing.
+  Press B to decline, then A to start fresh or B again to cancel. The old
+  file and history stay in place. Shorten and reinstall older emulated
+  titles over 96 bytes. Copy matching saves under the new names first.
+- **Start > Restore save** lists slots 1 to 3, newest first. If only an
+  older slot survives, restore it before play. Emulator saves must be
+  65,536 bytes. Installed GBA titles use their NOR save mode. No-save mode
+  disables restore. A GBA title without a NOR match requires confirmation
+  of an unverified size. Check the mode before using a restored save.
+  A blank backup or a different live size requires separate confirmation.
+- Breeze verifies the replacement in `New`, moves the live file to
+  `Previous` and publishes the replacement before rotating history. An
+  interrupted operation can leave files in those folders. Recovery keeps
+  additional copies and displaced wrong-size saves in
+  `/SAVER/Breeze/Interrupted/`, adding numbered suffixes as needed.
+  Back up these files before examining them. A staged file can be incomplete.
+  Breeze checks SRAM after loading both banks before scheduling a backup.
+
+## Browsing and NOR recovery
+
+Each SD part holds up to 256 folders and 512 files, including non-games.
+The card's directory order determines each part. Breeze sorts within it.
+Use Right at the end or Left at the start to cross parts. **Start** also
+offers a parts screen for large folders. Names over 99 bytes are skipped.
+The limits screen reports the count. Folder paths must fit in 255 bytes.
+Confirmations show complete paths. Press A for more text when prompted,
+then check the name and extension before confirming.
 
 On a catalog error use **Start > NOR storage > Repair NOR catalog**.
-Breeze checks directory ranges, conflicting allocations and game headers
-before repairing. A failed repair can mean both copies are damaged.
-**Erase all NOR games** is destructive and requires separate confirmation.
-Keep your SD originals. Do not switch to Mode B until repair completes.
-After changing reset or cheat options, reinstall affected games with
-add-ons. Use a clean install if there is no safe space for the handler.
+Breeze checks each sealed directory independently. Repair uses the valid
+mirror first, checks game headers and can synchronize a stale Mode B setting.
+Leave Mode B off until repair completes. **Unclaimed NOR pages** means an
+older allocation map records games the directory cannot account for.
+Repair leaves those pages alone. Keep your SD originals and save backups.
+Odd page starts or lengths also prevent normal use.
+
+**Erase all NOR games** removes the catalog before erasing data. It requires
+a separate confirmation and Select + Start. If interrupted after clearing
+the catalog, open **Start > NOR storage** on the empty cartridge and use
+**A** to retry the erase. This cannot restore deleted games.
+
+Reinstall native games to apply new reset or cheat settings. If **Use clean
+install** appears, choose Clean. Breeze could not verify the interrupt
+patch sites or reserve space for the add-on.
 
 ## Installing and updating
 
-1. Use an EZ-FLASH Air already on **FW5**. T10 does not update the FPGA.
+1. Use an EZ-FLASH Air already on **FW5**. T11 does not update the FPGA.
    Finish any pending save backup on your current kernel. Back up the
    card, especially `SAVER`, and keep a working kernel on your computer.
 2. For a kernel upgrade, copy `ezairkernel.bin` to the microSD root.
-   The default local package is `build/Breeze-0.10-T10/`. With power off,
+   The local package is `build/Breeze-0.11-T11/`. With power off,
    insert the card in Mode A. Hold **R** during power-on, confirm with
    **A**, keep power stable and follow the completion prompt. Check Help
-   for **Breeze 0.10 / T10** and **FW5**. Skip this step for later emulator swaps.
+   for **Breeze 0.11 / T11** and **FW5**. Skip this step for later emulator swaps.
 3. Put a trusted, standalone GBA cartridge build at the path above.
    Do not use ZIPs, multiboot builds, or compilations with games or BIOS
    data already appended. Keep **Verify writes** enabled in Breeze settings.
@@ -122,7 +159,7 @@ loader, clock, mapper and save routines work. A damaged or incompatible
 build can still boot to a black screen, crash or corrupt saves. NOR
 verification compares written data with the requested bytes.
 
-### What T10 checks
+### What T11 checks
 
 All numeric offsets below are hexadecimal unless a byte count is given.
 
@@ -139,7 +176,8 @@ All numeric offsets below are hexadecimal unless a byte count is given.
 - A nonempty game and a combined image of at most 32 MiB before padding.
   Breeze checks that the NOR directory has space and reserves one
   contiguous allocation rounded up to 256 KiB. It writes 128 KiB blocks
-  with `FF` padding in the last partial block. The limit is 64 NOR entries.
+  and pads the entire allocation with `FF`, including any unused page.
+  Verify writes covers the padding too. The limit is 64 NOR entries.
 - The whole emulator must be readable before allocation. For files over
   128 KiB the loader checks the tail again against its first read during
   installation. A change or read failure aborts the new entry. Previously
@@ -185,7 +223,7 @@ The 32-byte title begins at decimal offset 32. It contains up to 31
 filename bytes followed by zero padding. Nonprintable and non-ASCII bytes
 become underscores. All other fields are zero.
 
-With Breeze S8GBA B1, use B and A for buttons 1 and 2. Start is Game Gear
+With Breeze S8GBA B1 or B2, use B and A for buttons 1 and 2. Start is Game Gear
 Start or Master System Pause. Open the menu with **L+R**. For battery saves,
 save in the game and choose **File > Save NVRAM**. Wait for confirmation and
 allow Breeze to finish the next save backup. Game Gear EEPROM is unsupported.
@@ -210,10 +248,19 @@ data. Decimal byte 16 is 1 for BIOS or 0 for game. The title at decimal
 byte 32 uses the Sega filename rules above, with `lynxboot.img` for BIOS.
 All other fields are zero. The two records and BIOS add 640 bytes.
 
-Breeze LodjurGBA B2 shows animated dots until the display gains contrast,
+Breeze LodjurGBA B2 and B3 show animated dots until the display gains contrast,
 the menu opens or roughly 30 seconds pass. The dots follow the display
 clock. Use **L+R** for the menu, **A** to select and **B** to return.
-The save can hold emulator settings. Lynx EEPROM saves are unsupported.
+B2 saves settings only. B3 can read the older settings and supports
+93Cxx EEPROM when the game declares a supported device in its LNX header.
+After saving in the game, open **L+R** and let the write finish before
+switching off. Let Breeze back up SRAM on the next boot.
+
+B3 also has one compressed **File > Save State** slot if the snapshot fits.
+An oversized snapshot leaves the old one intact. Load with the same game
+and machine. Loading a snapshot restores its in-memory EEPROM. Choose
+**Save EEPROM** to keep that version or **Load EEPROM** to return to the
+separate battery save.
 
 ## Troubleshooting
 
@@ -223,7 +270,8 @@ The save can hold emulator settings. Lynx EEPROM saves are unsupported.
 | **Check emulator file** | Run the checker. Check game code, alignment, header and readability. If it passes locally, recheck the copy on SD. |
 | **Check emulator version** | Check Help. T8 and earlier profiles use the older per-build rules. |
 | **Missing Lynx BIOS** or **Check Lynx BIOS** | Check the path, length and CRC32 of the uncompressed boot ROM. |
-| **Unsupported Lynx ROM** or **Check Sega ROM** | Check the raw game against the format limits above. |
+| **Unsupported Lynx ROM** | Check the LNX header and single-bank length. |
+| **Check Sega ROM** | Check the raw game against the format limits above. |
 | **Shorten game filename** | Use at most 96 bytes including extension for any emulated game. |
 | **Image too large** | The game, executable and any records or BIOS must fit together in 32 MiB. |
 | **Already installed** | Play the existing entry or use a unique game name for testing. |
@@ -233,13 +281,17 @@ The save can hold emulator settings. Lynx EEPROM saves are unsupported.
 
 ## Reference files
 
-These SHA-256 values identify specific examples. Other builds can pass T10.
+These SHA-256 values identify specific examples. Other builds can pass T11.
 
 | Example | SHA-256 |
 | --- | --- |
+| PocketNES B2 | `182ee3a3b5c82d37d377ba64bceaad0edf3639eed99a0518b0656e6b1b5940b6` |
 | PocketNES B1 | `2cf8f9038b456babeea0fed317814e39be17cc8aa22acb4927c93c0e30b0e194` |
+| Jagoomba Color B2 | `d7e546c5232a16d6e2fbf8199d8aeb4cb60636c60b4976626fc27a1f42a5247f` |
 | Jagoomba Color B1 | `5255b6b2db1184e2fc88ddb90429d00c3f0ae6d995e00b912841b0ae6a5bf29a` |
+| S8GBA B2 | `8ef8adcd944e48fc4cdbf3d3e6deff62892ea7002a397b5cc15efeae2fb200da` |
 | S8GBA B1 | `a3359d98510b7b83c030e373eaf22250a38712c5ffc86c0033a6f4a135b6e657` |
+| LodjurGBA B3 | `b724a7697c29ea81a15ce3df21f74e9c9a5319ae4ef7414c33788ebb0d94bdbf` |
 | LodjurGBA B1 | `0e764e66bcdf947116cf0be108ef50f8db7d028d1fd4971ed6e0b177630be638` |
 | LodjurGBA B2 | `50daea589910c721f76ca2a2ac596ba5687a79e39fb6287371b94f385c743c43` |
 | PocketNES 2020 | `86eb6e690b0ff4ab089a6cb78b0bf7cab1f4e96dd8e62df2ae9325582c3673e2` |
