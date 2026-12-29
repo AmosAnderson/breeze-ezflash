@@ -7,12 +7,38 @@ already on **FW5**. Breeze installs games from microSD to the cartridge's
 NOR flash, manages saves and lets you search your library. The kernel leaves
 the FPGA unchanged. Testing on physical hardware is pending.
 
-[Changes since stock](#what-changed-since-stock-air-106) |
+[Screenshots](#screenshots) | [Changes since stock](#what-changed-since-stock-air-106) |
 [Stability fixes](#stability-and-recovery-fixes) |
 [Card setup and upgrades](EMULATORS.md#installing-and-updating) |
 [Save recovery](EMULATORS.md#save-migration-and-recovery) |
 [Build and test](preview/README.md) |
 [Changelog](CHANGELOG.md) | [Third-party notices](THIRD_PARTY_NOTICES.md)
+
+## Screenshots
+
+These T13.3 screens were captured in mGBA with a sample library.
+Press **Select** in the browser to toggle the artwork panel.
+
+| SD browser | Cover art |
+| :---: | :---: |
+| ![SD game list with file sizes, favorite stars and installed markers](docs/Browser-T13.3.png) | ![Mint accent with the sample artwork panel open beside the game list](docs/Artwork-T13.3.png) |
+
+<details>
+<summary>See six more screens for settings, installation, save recovery and NOR storage</summary>
+
+| Library menu | Breeze settings |
+| :---: | :---: |
+| ![Start menu with favorites, recently played games, restore and search](docs/Quick-T13.3.png) | ![Filename display, key repeat, accent, write verification, artwork and startup options](docs/Options-T13.3.png) |
+
+| Game installation | Save recovery |
+| :---: | :---: |
+| ![GBA install menu with clean install, add-ons and save type](docs/Actions-T13.3.png) | ![Three backup slots with sizes and the newest backup highlighted](docs/Restore-T13.3.png) |
+
+| Installed games | NOR storage |
+| :---: | :---: |
+| ![NOR game list showing installed sizes and remaining capacity](docs/NOR-T13.3.png) | ![Allocation map with used space, game count, free space and largest gap](docs/Storage-T13.3.png) |
+
+</details>
 
 ## Find a game
 
