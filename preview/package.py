@@ -94,6 +94,6 @@ require(version.decode() in guide and dest.name in guide, "Wrong setup guide")
 require(f'PROFILE = "{profile}"' in checker, "Wrong checker profile")
 (dest / "EMULATORS.md").write_text(guide, encoding="utf-8")
 (dest / "check_emu.py").write_text(checker, encoding="utf-8")
-for path in map(Path, ("LICENSE", "Terminus-OFL.txt")):
+for path in map(Path, ("LICENSE", "Terminus-OFL.txt", "THIRD_PARTY_NOTICES.md")):
     (dest / path.name).write_bytes(path.read_bytes())
 print(target, len(package), digest)

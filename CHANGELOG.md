@@ -9,7 +9,36 @@ This log includes local builds as well as [published releases](https://github.co
 For the current version, see [installation and rollback](EMULATORS.md#installing-and-updating)
 and the [test guide](preview/README.md).
 
-## Breeze 0.13.3 / T13.3 (local test build, hardware check pending)
+## Unreleased
+
+- Added [third-party notices](THIRD_PARTY_NOTICES.md) and marked files
+  modified from Air 1.06. Package builds now include the notices alongside
+  the Apache and Terminus licenses. The profile tests check all three files.
+- These documentation and packaging changes leave the kernel bytes
+  unchanged. The original GitHub downloads predate the new notices.
+
+## Release history
+
+The dates below record when GitHub published each prerelease in UTC.
+Dates in the development notes refer to builds and may be earlier.
+Local builds and review candidates remain in the detailed history below.
+
+| Published (UTC) | GitHub prerelease | Main changes |
+| --- | --- | --- |
+| 2026-12-29 | [T13.3](https://github.com/AmosAnderson/breeze-ezflash/releases/tag/v0.13.3) | Optional subfolder search and the dedicated Sega loaders from T13.2 |
+| 2026-12-29 | [T13.1](https://github.com/AmosAnderson/breeze-ezflash/releases/tag/v0.13.1) | Search, NOR ordering, startup options and flash diagnostics |
+| 2026-12-28 | [T11](https://github.com/AmosAnderson/breeze-ezflash/releases/tag/v0.11) | Save migration, catalog repair, add-on checks and large folders |
+| 2026-12-27 | [T9](https://github.com/AmosAnderson/breeze-ezflash/releases/tag/v0.9) | External emulator loading for all supported systems |
+| 2026-12-27 | [T7](https://github.com/AmosAnderson/breeze-ezflash/releases/tag/v0.7) | T6.2 interface with the T6.1 review fixes |
+| 2026-12-27 | [T6.2](https://github.com/AmosAnderson/breeze-ezflash/releases/tag/v0.6.2) | Consistent accent colors across tabs and menus |
+
+The cumulative T6 entry covers T1 through T6. **T1 was withdrawn. Do not
+flash it.** T2 fixed the NOR directory overrun. T6.2 and T7 downloads
+contain embedded emulators. T8 tested external loading before T9 made
+it the default. See the [historical component notes](THIRD_PARTY_NOTICES.md#emulator-and-firmware-history)
+when working with archived builds.
+
+## Breeze 0.13.3 / T13.3 (prerelease, hardware check pending)
 
 ### Search
 

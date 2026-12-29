@@ -1,3 +1,4 @@
+/* Modified by Breeze contributors from EZ-FLASH Air 1.06 (ceab997). */
 #include <gba_video.h>
 #include <gba_interrupt.h>
 #include <gba_systemcalls.h>

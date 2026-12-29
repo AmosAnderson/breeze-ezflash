@@ -10,6 +10,8 @@ for folder, label, profile in [
     dest = Path("build") / folder
     kernel = (dest / "ezairkernel.bin").read_bytes()
     assert sha256(kernel).hexdigest() == (dest / "SHA256.txt").read_text().split()[0]
+    for notice in ("LICENSE", "Terminus-OFL.txt", "THIRD_PARTY_NOTICES.md"):
+        assert (dest / notice).read_bytes() == Path(notice).read_bytes(), (profile, notice)
     checker = runpy.run_path(str(dest / "check_emu.py"))
     guide = (dest / "EMULATORS.md").read_text(encoding="utf-8")
     assert label.encode() in kernel and f"for **{label}** and **FW5**" in guide

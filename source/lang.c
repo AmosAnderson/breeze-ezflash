@@ -1,3 +1,4 @@
+/* Modified by Breeze contributors from EZ-FLASH Air 1.06 (ceab997). */
 #include "lang.h"
 
 char* gl_init_error;

@@ -1,6 +1,6 @@
 # Building and testing Breeze 0.13.3 / T13.3
 
-This is a local test build for Air FW5. For installation and rollback see
+T13.3 is a prerelease for Air FW5. For installation and rollback see
 the [card guide](../EMULATORS.md#installing-and-updating). The desktop tests
 exercise simulated storage. Hardware validation is still pending.
 
@@ -267,8 +267,10 @@ separate from desktop tests.
 [package.py](package.py) verifies the selected profile, checks for known
 embedded emulator strings, rebuilds the kernel and checks the linker output.
 It includes `ezairkernel.bin`, `SHA256.txt`, `EMULATORS.md`, `check_emu.py`
-and license notices. The profile test checks all three generated guides,
-checkers, checksums and kernel labels together. Put only `ezairkernel.bin` at the card root.
+and copies of `LICENSE`, `Terminus-OFL.txt` and
+[THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md). Update the source
+links in the notices if the toolchain changes. The profile test checks
+guides, checkers, notices, checksums and kernel labels for all three builds. Put only `ezairkernel.bin` at the card root.
 
 Keep emulator and BIOS files out of kernel packages. The
 [export rules](../.gitattributes) exclude historical preview and release

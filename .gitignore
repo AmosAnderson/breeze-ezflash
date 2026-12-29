@@ -1,3 +1,4 @@
+# Modified by Breeze contributors from EZ-FLASH Air 1.06 (ceab997).
 # ---- 编译产物 ----
 # ezairkernel.bin 由 Link_kernel_image.exe 链接 .gba 与 image.bin 生成
 *.gba

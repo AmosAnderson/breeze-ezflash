@@ -1,3 +1,4 @@
+/* Modified by Breeze contributors from EZ-FLASH Air 1.06 (ceab997). */
 #define MAX_pReadCache_size 0x20000
 #define MAX_files     0x200
 #define MAX_folder    0x100

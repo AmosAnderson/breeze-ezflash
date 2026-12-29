@@ -1,6 +1,8 @@
 # Breeze for EZ-FLASH Air
 
-**Breeze 0.13.3 / T13.3** is a local test build for EZ-FLASH Air cartridges
+*Modified by Breeze contributors from the EZ-FLASH Air 1.06 README (`ceab997`).*
+
+**Breeze 0.13.3 / T13.3** is a prerelease for EZ-FLASH Air cartridges
 already on **FW5**. Breeze installs games from microSD to the cartridge's
 NOR flash, manages saves and lets you search your library. The kernel leaves
 the FPGA unchanged. Testing on physical hardware is pending.
@@ -10,7 +12,7 @@ the FPGA unchanged. Testing on physical hardware is pending.
 [Card setup and upgrades](EMULATORS.md#installing-and-updating) |
 [Save recovery](EMULATORS.md#save-migration-and-recovery) |
 [Build and test](preview/README.md) |
-[Changelog](CHANGELOG.md)
+[Changelog](CHANGELOG.md) | [Third-party notices](THIRD_PARTY_NOTICES.md)
 
 ## Find a game
 
@@ -250,7 +252,8 @@ The full installer is `build/Breeze-0.13.3-T13.3/ezairkernel.bin`.
 Only the packaged `.bin` is a cartridge update. The `.gba` preview runs in mGBA.
 
 [GitHub Releases](https://github.com/AmosAnderson/breeze-ezflash/releases)
-lists published versions. The [T13.1 prerelease](https://github.com/AmosAnderson/breeze-ezflash/releases/tag/v0.13.1)
+lists published versions, including [T13.3](https://github.com/AmosAnderson/breeze-ezflash/releases/tag/v0.13.3).
+The [T13.1 prerelease](https://github.com/AmosAnderson/breeze-ezflash/releases/tag/v0.13.1)
 uses the combined Sega emulator and searches one folder at a time.
 Check the release tag before downloading. GitHub source archives omit
 the installer. Older releases have their own setup instructions.

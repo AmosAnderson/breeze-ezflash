@@ -1,6 +1,6 @@
 # Breeze 0.13.3 / T13.3 setup and reference
 
-**EZ-FLASH Air on FW5 only.** This local build has passed desktop tests.
+**EZ-FLASH Air on FW5 only.** This build has passed desktop tests.
 Physical cartridge testing is pending. Check the version in Help before
 installing. The kernel does not update the FPGA.
 
@@ -423,6 +423,9 @@ These SHA-256 values identify specific examples. Other builds can pass T13.3.
 | Jagoomba Color v0.5 | `fc78a8ede153ec5f9ff17e81b63597f29aeb5c26ead4a1cc268482b7ad4a91e0` |
 
 ## Distribution
+
+See [third-party notices](THIRD_PARTY_NOTICES.md) for kernel dependencies,
+license terms and the source for the startup code.
 
 Breeze builds the kernel without embedding emulator binaries. The following
 upstream versions are the starting points for the separate Breeze B1 builds.
