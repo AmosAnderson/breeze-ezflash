@@ -1,4 +1,4 @@
-"""Check local EZ-FLASH Air Breeze T13.1 emulator files without running them."""
+"""Check local EZ-FLASH Air Breeze T13.2 emulator files without running them."""
 import argparse
 import hashlib
 from pathlib import Path
@@ -6,12 +6,13 @@ import zlib
 
 PROFILE = "full"
 CODES = {"pocketnes.gba": b"PNES", "jagoombacolor.gba": b"GMBC",
+         "gggba.gba": b"GGGE", "smsgba.gba": b"SMSE",
          "s8gba.gba": b"S8GE", "lodjurgba.gba": b"LODE"}
 
 
 def validate(name, data):
     name = name.lower()
-    if (PROFILE == "b1" and name == "s8gba.gba") or (
+    if (PROFILE == "b1" and name in ("s8gba.gba", "gggba.gba", "smsgba.gba")) or (
             PROFILE != "full" and name in ("lodjurgba.gba", "lynxboot.img")):
         raise ValueError(f"{name} is unavailable in the {PROFILE.upper()} kernel profile")
     size = len(data)

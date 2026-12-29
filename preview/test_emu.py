@@ -35,7 +35,7 @@ def directory_entry(name, cluster, size=0, directory=False):
     return entry
 
 
-def card(kind, binary, rom, boot):
+def card(kind, binary, rom, boot, name, extra):
     disk = bytearray(8192 * 512)
     disk[:11] = b'\xeb\x3c\x90MSDOS5.0'
     struct.pack_into('<HBHBHHBHHHII', disk, 11, 512, 1, 1, 1, 128, 8192, 248, 32, 32, 64, 0, 0)
@@ -59,7 +59,9 @@ def card(kind, binary, rom, boot):
         game = game[:-4]+struct.pack("<I",0x2000000)
     root = add("GAMES",game,True)
     if binary is not None:
-        file = add("lodjurgba.gba" if kind==6 else "s8gba.gba" if kind>=4 else "pocketnes.gba" if kind==3 else "jagoombacolor.gba",binary)
+        file = add(name,binary)
+        for other, payload in extra:
+            file += add(other,payload)
         if kind==6 and boot is not None:
             file += add("lynxboot.img",boot)
         root += add("BREEZE",add("EMU",file,True),True)
@@ -88,10 +90,13 @@ def image(rom, binary=core, kind=3):
     return data.ljust((len(data)+262143) & ~262143,b"\xff")
 
 
-def install(rom, binary=core, kind=3, status=0, fault=0, boot=fixture):
+def install(rom, binary=core, kind=3, status=0, fault=0, boot=fixture, legacy=False, extra=()):
+    name = None
     if binary is not None:
         name = ["","jagoombacolor.gba","jagoombacolor.gba","pocketnes.gba",
-                "s8gba.gba","s8gba.gba","lodjurgba.gba"][kind]
+                "gggba.gba","smsgba.gba","lodjurgba.gba"][kind]
+        if legacy:
+            name = "s8gba.gba"
         try:
             action = validate(name,binary)
         except ValueError:
@@ -101,7 +106,7 @@ def install(rom, binary=core, kind=3, status=0, fault=0, boot=fixture):
             if kind==3:
                 assert ("patch" in action)==(image(rom,binary,kind)[:len(binary)]!=binary)
     expected = image(rom,binary,kind) if status in (0,1,2,4) else b""
-    cart = bytearray(base + card(kind,binary,rom,boot) + expected)
+    cart = bytearray(base + card(kind,binary,rom,boot,name,extra) + expected)
     struct.pack_into("<III",cart,0x1fff00,kind,(len(expected)+0x3ffff)&~0x3ffff,fault)
     mgba.load(cart)
     mgba.run(180 + 24*(len(rom)//131072))
@@ -185,10 +190,21 @@ if len(sys.argv)>2:
     install(bytes(32784),other)
     install(bytes(32784),other[:-1]+bytes([other[-1]^1]))
 if s8:
-    sega = (folder/"s8gba.gba").read_bytes()
-    assert sega not in base
-    edge = 262144-len(sega)-64
-    for kind in (4,5):
+    fallback = (folder/"s8gba.gba").read_bytes()
+    pair = {4:"gggba.gba", 5:"smsgba.gba"}
+    for kind,name in pair.items():
+        sega = (folder/name).read_bytes()
+        sibling = pair[9-kind]
+        wrong = (folder/sibling).read_bytes()
+        assert sega not in base and fallback not in base
+        extra = (("s8gba.gba",fallback),(sibling,wrong))
+        install(bytes(32768),sega,kind,extra=extra)
+        install(bytes(32768),fallback,kind,legacy=True,extra=((sibling,wrong),))
+        install(bytes(32768),wrong,kind,7,extra=extra)
+        install(bytes(32768),fallback,kind,7,extra=extra)
+        install(bytes(32768),sega[:128],kind,7,extra=extra)
+        install(bytes(32768),sega,kind,7,legacy=True)
+        edge = 262144-len(sega)-64
         for n in (8192,32768,edge-4,edge,edge+4,524288,2097152):
             install((bytes(range(251))*(n//251+1))[:n],sega,kind)
         install(bytes(32768),None,kind,6)

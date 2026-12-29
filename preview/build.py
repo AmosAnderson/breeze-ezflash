@@ -75,10 +75,10 @@ print(run(gcc.replace('gcc.exe','size.exe'),elf))
 
 if preview:
  data=bytearray((out/'demo.gba').read_bytes())
- data[0xa0:0xb0]=b'BREEZE T13.1' + b'APVE'
+ data[0xa0:0xb0]=b'BREEZE T13.2' + b'APVE'
  data[0xbd]=(-sum(data[0xa0:0xbd])-25)&255
  from theme import resource
  image=resource(P('image.bin').read_bytes())
  assert len(data)<0x100000
  data=data.ljust(0x100000,b'\xff')+bytes(0x2648)+image[0x2648:0x94450]
- P('build/Breeze-T13.1.gba').write_bytes(data)
+ P('build/Breeze-T13.2.gba').write_bytes(data)

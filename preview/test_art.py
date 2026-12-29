@@ -421,7 +421,7 @@ verify_text('Z0001541',10,92)
 mgba.dll.retro_unload_game()
 print('Cancellation and forward/backward paging across four search batches OK')
 
-mgba.load(bytearray(Path('build/Breeze-T13.1.gba').read_bytes()))
+mgba.load(bytearray(Path('build/Breeze-T13.2.gba').read_bytes()))
 mgba.run(80)
 keys(10,3,4,4,8,5,8) # NOR > A-Z
 verify_text("Advance Wars",24,24)

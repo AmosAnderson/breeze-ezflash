@@ -1,4 +1,4 @@
-"""Build the Breeze 0.13.1 / T13.1 kernel-only update from the repository root."""
+"""Build the Breeze 0.13.2 / T13.2 kernel-only update from the repository root."""
 from hashlib import sha256
 from pathlib import Path
 import subprocess
@@ -36,10 +36,11 @@ subprocess.run([sys.executable, "preview/build.py", *sys.argv[1:]], check=True)
 require(not Path("build/build.log").read_bytes().strip(), "Review build/build.log")
 code = bytearray(Path("build/air.gba").read_bytes())
 require(192 < len(code) < 0x100000 and code[:4] == bytes.fromhex("2e0000ea"), "Bad entry point or size")
-require((b"/BREEZE/EMU/s8gba.gba" in code)==s8, "Unexpected S8 profile")
+for sega in (b"gggba.gba", b"smsgba.gba", b"s8gba.gba"):
+    require((b"/BREEZE/EMU/" + sega in code)==s8, "Unexpected Sega profile")
 for path in (b"/BREEZE/EMU/lodjurgba.gba", b"/BREEZE/EMU/lynxboot.img"):
     require((path in code)==lynx, "Unexpected Lynx profile")
-version = b"Breeze 0.13.1 / T13.1" if lynx else b"Breeze T13.1 / S8" if s8 else b"Breeze T13.1 / B1"
+version = b"Breeze 0.13.2 / T13.2" if lynx else b"Breeze T13.2 / S8" if s8 else b"Breeze T13.2 / B1"
 for name in (b"pocketnes.gba", b"jagoombacolor.gba"):
     require(b"/BREEZE/EMU/" + name in code, "Missing external emulator path")
 require(not any(tag in code for tag in (b"PocketNES 2013-", b"PocketNES 2020-", b"Jagoomba Color v")), "Embedded emulator found")
@@ -63,7 +64,7 @@ with TemporaryDirectory(dir="build") as folder:
     package = (work / "ezairkernel.bin").read_bytes()
 require(package == code.ljust(0x100000, b"\0") + assets, "Linker output mismatch")
 require(len(package) == 0x2066A0, "Incorrect update length")
-dest = Path("build/Breeze-0.13.1-T13.1" if lynx else "build/Breeze-T13.1-S8" if s8 else "build/Breeze-T13.1-B1")
+dest = Path("build/Breeze-0.13.2-T13.2" if lynx else "build/Breeze-T13.2-S8" if s8 else "build/Breeze-T13.2-B1")
 dest.mkdir(parents=True, exist_ok=True)
 target = dest / "ezairkernel.bin"
 require(not target.exists() or target.read_bytes() == package, "Existing release differs. Use a new version.")
@@ -74,7 +75,7 @@ digest = sha256(package).hexdigest()
 # Keep the installer instructions and stand-alone checker paired with this kernel.
 profile = "full" if lynx else "s8" if s8 else "b1"
 guide = Path("EMULATORS.md").read_text(encoding="utf-8")
-guide = guide.replace("Breeze 0.13.1 / T13.1", version.decode()).replace("Breeze-0.13.1-T13.1", dest.name)
+guide = guide.replace("Breeze 0.13.2 / T13.2", version.decode()).replace("Breeze-0.13.2-T13.2", dest.name)
 checker = Path("preview/check_emu.py").read_text(encoding="utf-8")
 checker = checker.replace('PROFILE = "full"', f'PROFILE = "{profile}"')
 if not lynx:

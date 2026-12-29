@@ -1,18 +1,18 @@
 # Breeze for EZ-FLASH Air
 
-**Breeze 0.13.1 / T13.1** is an experimental kernel for cartridges already on
+**Breeze 0.13.2 / T13.2** is an experimental kernel for cartridges already on
 FW5. Hardware testing is pending. The package contains no FPGA update.
 
-T13.1 is a prerelease. Before upgrading, finish pending backups and
+T13.2 is a prerelease. Before upgrading, finish pending backups and
 back up the entire card, including `SAVER` and `BREEZE`, to a computer. Read the
 [save migration and recovery guide](EMULATORS.md#save-migration-and-recovery).
 
-[Download T13.1 kernel](https://github.com/AmosAnderson/breeze-ezflash/releases/download/v0.13.1/ezairkernel.bin) | [Kernel ZIP](https://github.com/AmosAnderson/breeze-ezflash/releases/download/v0.13.1/Breeze-0.13.1-T13.1.zip) | [Release notes and checksums](https://github.com/AmosAnderson/breeze-ezflash/releases/tag/v0.13.1)
+This T13.2 test build is local. The previous [T13.1 release](https://github.com/AmosAnderson/breeze-ezflash/releases/tag/v0.13.1) uses the combined Sega emulator.
 
 Use `ezairkernel.bin` on Air FW5. The optional ZIP includes the same kernel,
 the setup guide, checker, checksum and notices. Obtain emulators separately.
 
-## T13.1 library controls
+## T13.2 library controls
 
 Press **Start** on SD or NOR and choose **Search / filter / A-Z**.
 
@@ -38,7 +38,7 @@ Press **Start** on SD or NOR and choose **Search / filter / A-Z**.
   selection (default), SD root, NOR games, Favorites and Recent games.
   Exit with **B** or Save and return. Startup never launches a game.
 
-T13.1 reads T12 and T13 settings. Older builds cannot read new preferences.
+T13.2 reads T12 and T13 settings. Older builds cannot read new preferences.
 If T13 had two games with the same order identifier, their original relative
 order is unavailable. Move a game once to save the new, more precise order.
 A failed settings write restores the previous choices in memory.
@@ -47,7 +47,7 @@ and B.DAT) along with your SAVER directory before upgrading.
 
 ## Bring your own emulators
 
-The default T13.1 kernel accepts compatible cartridge builds without
+The default T13.2 kernel accepts compatible cartridge builds without
 per-version approval. Supply only the files you need in `/BREEZE/EMU/`.
 Breeze installs a copy with each game in NOR. Existing installations and
 native GBA games need no emulator files on the card.
@@ -56,7 +56,9 @@ native GBA games need no emulator files on the card.
 | --- | --- | --- |
 | NES | `pocketnes.gba` | PNES |
 | Game Boy and Game Boy Color | `jagoombacolor.gba` | GMBC |
-| Game Gear and Master System | `s8gba.gba` | S8GE |
+| Game Gear | `gggba.gba` | GGGE |
+| Master System | `smsgba.gba` | SMSE |
+| Sega fallback | `s8gba.gba` | S8GE |
 | Atari Lynx | `lodjurgba.gba` plus your own `lynxboot.img` | LODE |
 
 Use trusted builds. Header validation cannot establish compatibility
@@ -66,13 +68,13 @@ legacy PocketNES builds receive an RTC patch.
 - [Set up the card, switch builds and protect saves](EMULATORS.md)
 - [Check a build and review the exact header rules](EMULATORS.md#check-before-installing)
 - [Game and BIOS append formats](EMULATORS.md#appended-data-formats)
-- [Build T13.1 and run the tests](preview/README.md)
+- [Build T13.2 and run the tests](preview/README.md)
 - [How Breeze writes games to NOR](preview/README.md#external-emulator-loader)
 - [Version history and changelog](CHANGELOG.md)
 
 Run `python preview/package.py` from the repository root with the
 [local dependencies](preview/README.md#build-and-run-the-standard-tests)
-installed. Use `build/Breeze-0.13.1-T13.1/ezairkernel.bin` for the FW5 update.
+installed. Use `build/Breeze-0.13.2-T13.2/ezairkernel.bin` for the FW5 update.
 The older T7 download below still uses embedded emulators.
 
 ## Previous release

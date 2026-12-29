@@ -4,9 +4,9 @@ from pathlib import Path
 import runpy
 
 for folder, label, profile in [
-        ("Breeze-0.13.1-T13.1", "Breeze 0.13.1 / T13.1", "full"),
-        ("Breeze-T13.1-S8", "Breeze T13.1 / S8", "s8"),
-        ("Breeze-T13.1-B1", "Breeze T13.1 / B1", "b1")]:
+        ("Breeze-0.13.2-T13.2", "Breeze 0.13.2 / T13.2", "full"),
+        ("Breeze-T13.2-S8", "Breeze T13.2 / S8", "s8"),
+        ("Breeze-T13.2-B1", "Breeze T13.2 / B1", "b1")]:
     dest = Path("build") / folder
     kernel = (dest / "ezairkernel.bin").read_bytes()
     assert sha256(kernel).hexdigest() == (dest / "SHA256.txt").read_text().split()[0]
@@ -18,7 +18,7 @@ for folder, label, profile in [
     assert ("Game Gear" in guide) == (profile != "b1")
     for name, code in {**checker["CODES"], "lynxboot.img": b""}.items():
         enabled = (profile == "full" if name in ("lodjurgba.gba", "lynxboot.img")
-                   else profile != "b1" if name == "s8gba.gba" else True)
+                   else profile != "b1" if name in ("s8gba.gba", "gggba.gba", "smsgba.gba") else True)
         assert (name in guide) == enabled, (profile, name)
         assert (b"/BREEZE/EMU/" + name.encode() in kernel) == enabled
         # Build a placeholder with a valid cartridge header only, never execute it.

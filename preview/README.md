@@ -1,10 +1,10 @@
-# Breeze 0.13.1 / T13.1 local tests
+# Breeze 0.13.2 / T13.2 local tests
 
-T13.1 is a prerelease. Physical FW5 testing is pending.
+T13.2 is a prerelease. Physical FW5 testing is pending.
 
-Open build/Breeze-T13.1.gba in mGBA after building the preview. It uses a
+Open build/Breeze-T13.2.gba in mGBA after building the preview. It uses a
 sample library and simulated cartridge actions. Local updates go to
-build/Breeze-0.13.1-T13.1. See [external emulator setup](../EMULATORS.md).
+build/Breeze-0.13.2-T13.2. See [external emulator setup](../EMULATORS.md).
 
 ## Build and run the standard tests
 
@@ -39,7 +39,7 @@ game actions. Select shows a sample image based on the Breeze splash.
 
 The browser tests use both the preview and art-test builds. They cover
 search across 513 files, filters, legacy preferences, startup choices,
-saved NOR orders and the launch target after a manual move. T13.1 also
+saved NOR orders and the launch target after a manual move. T13.2 also
 checks mismatched folders, duplicate NOR names, write failures, scrolling,
 cancellation and 1,550 matches. The WRIT fixture uses a RAM sector overlay
 for FatFs readback and simulates identical primary order IDs. Its saved
@@ -53,7 +53,7 @@ use synthetic ROM data to check stack initialization, IRQ row selection
 and the reset shortcut with both initial BIOS boot selector values.
 
 The accent test compares all pixels across ten screens in each theme.
-It also captures build/Accents-T13.1.png from mGBA. The columns show Lagoon,
+It also captures build/Accents-T13.2.png from mGBA. The columns show Lagoon,
 Mint and Sunrise from left to right. The header strips and paired
 highlight colors come from theme.py. The splash appears before settings
 load from the SD card and keeps the original Lagoon colors.
@@ -71,12 +71,12 @@ with the license in ../Terminus-OFL.txt. File paths still use FatFs CP936.
 
 ## External emulator loader
 
-The [T13.1 guide](../EMULATORS.md) covers the filenames, GBA header contract,
+The [T13.2 guide](../EMULATORS.md) covers the filenames, GBA header contract,
 byte layouts, game limits, save paths and legacy PocketNES RTC behavior.
 The default build includes NES, GB, GBC, Game Gear, Master System and Lynx.
 `--lynx` selects the same build. For smaller configurations, `--s8` omits
 Lynx and `--b1` includes only NES, GB and GBC. All use structural checks.
-Reduced packages go to `build/Breeze-T13.1-S8/` and `build/Breeze-T13.1-B1/`.
+Reduced packages go to `build/Breeze-T13.2-S8/` and `build/Breeze-T13.2-B1/`.
 Older T8 files already on disk keep the original validation behavior.
 
 ### Installation path
@@ -106,7 +106,7 @@ installer. The game opens relative to the current SD folder.
 
 ### Catalog recovery
 
-T13.1 uses the same two 128 KiB sectors. The directory at 0x7A0000 and
+T13.2 uses the same two 128 KiB sectors. The directory at 0x7A0000 and
 960-byte map at 0x7E0000 keep their FW5 offsets. The map now precedes a
 second directory. Each directory ends with its CRC32 and a format marker
 written last. The verified mirror is committed first, followed by any
@@ -145,10 +145,15 @@ Jagoomba Color folder and an optional separate 2013 PocketNES file.
 
 ```powershell
 python preview/build.py emu-test
-python preview/test_emu.py --lynx ../Air-tools/Breeze-Lynx-B2-SD/BREEZE/EMU
+python preview/test_emu.py --lynx ../SD-CARD/BREEZE/EMU
+python preview/build.py emu-test --b1
 python preview/test_emu.py ../Air-tools/Breeze-SD/BREEZE/EMU ../Air-tools/T7-embedded-backup/pocketnes-2013.gba
 python preview/package.py
 ```
+
+Point the first test at an EMU directory with all three Sega files.
+The tests need gggba.gba, smsgba.gba and s8gba.gba together to cover
+preferred files, rejected swaps and fallback.
 
 For Sega without Lynx, pass `--s8` to both the test build and test runner.
 For NES and GB only, use `--b1` on the test build and omit profile flags

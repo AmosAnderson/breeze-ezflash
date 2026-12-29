@@ -377,7 +377,8 @@ static const char *emuPath(u32 type) {
     if (type==EMU_LYNX) return "/BREEZE/EMU/lodjurgba.gba";
 #endif
 #ifdef BREEZE_S8
-    if (type==EMU_GG || type==EMU_SMS) return "/BREEZE/EMU/s8gba.gba";
+    if (type==EMU_GG) return "/BREEZE/EMU/gggba.gba";
+    if (type==EMU_SMS) return "/BREEZE/EMU/smsgba.gba";
 #endif
     return type == 3 ? "/BREEZE/EMU/pocketnes.gba" : "/BREEZE/EMU/jagoombacolor.gba";
 }
@@ -432,24 +433,25 @@ static const char *emuCode(u32 type) {
     if (type==EMU_LYNX) return "LODE";
 #endif
 #ifdef BREEZE_S8
-    if (type==EMU_GG || type==EMU_SMS) return "S8GE";
+    if (type==EMU_GG) return "GGGE";
+    if (type==EMU_SMS) return "SMSE";
 #endif
     return type==3 ? "PNES" : "GMBC";
 }
 
 // Structural checks only. A plausible cartridge header cannot establish
 // that the executable is safe or implements the required append format.
-static int validEmuHeader(u8 *h,u32 size,u32 type) {
+static int validEmuHeader(u8 *h,u32 size,const char *code) {
     // ARM B at offset zero, PC = 8. Negative offsets cannot reach the body.
     u32 entry=8+4*(h[0] | (h[1]<<8) | (h[2]<<16));
     if (h[3]!=0xea || entry<0xc0 || entry>=size || h[0xb2]!=0x96 ||
-        memcmp(h+0xac,emuCode(type),4) || crc32(h+4,156)!=0xd0beb55e) return 0;
+        memcmp(h+0xac,code,4) || crc32(h+4,156)!=0xd0beb55e) return 0;
     unsigned sum=0x19;
     for (unsigned i=0xa0;i<=0xbd;i++) sum+=h[i];
     return !(sum&255);
 }
 
-static int readEmulator(FIL *file,u32 type,u32 *tailCRC) {
+static int readEmulator(FIL *file,u32 type,const char *code,u32 *tailCRC) {
     const u32 block=MAX_pReadCache_size;
     FSIZE_t size=f_size(file);
     if (size<0xc4 || size>2*block || (size&3)) return 0;
@@ -461,7 +463,7 @@ static int readEmulator(FIL *file,u32 type,u32 *tailCRC) {
         if (f_lseek(file,0)!=FR_OK) return 0;
     }
     if (!readExact(file,pReadCache,size>block ? block : size) ||
-        !validEmuHeader(pReadCache,size,type)) return 0;
+        !validEmuHeader(pReadCache,size,code)) return 0;
 
     // Only the two known PocketNES builds need the in-memory Air RTC patch.
     u32 rtc;
@@ -493,10 +495,19 @@ u32 IWRAM_CODE LoadEMU2NOR(TCHAR *filename, u32 NORaddress,u32 is_EMU)
         norFailure=(NorFailure){NOR_ID_CHECK,NOR_MISMATCH,0,NOR_ID,id};
         return 4;
     }
+    const char *code=emuCode(is_EMU);
     FRESULT opened=f_open(&core,emuPath(is_EMU),FA_READ);
+#ifdef BREEZE_S8
+    // A missing profile may use the legacy core. Never hide a read error,
+    // damaged header or switched pair of dedicated executables.
+    if ((is_EMU==EMU_GG || is_EMU==EMU_SMS) && opened==FR_NO_FILE) {
+        opened=f_open(&core,"/BREEZE/EMU/s8gba.gba",FA_READ);
+        code="S8GE";
+    }
+#endif
     if (opened!=FR_OK) return opened==FR_NO_FILE || opened==FR_NO_PATH ? 6 : 1;
     u32 tailCRC=0;
-    if (!readEmulator(&core,is_EMU,&tailCRC)) {
+    if (!readEmulator(&core,is_EMU,code,&tailCRC)) {
         f_close(&core);
         return 7;
     }

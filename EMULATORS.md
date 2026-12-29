@@ -1,10 +1,10 @@
-# External emulators on Breeze 0.13.1 / T13.1
+# External emulators on Breeze 0.13.2 / T13.2
 
-T13.1 is a prerelease for Air FW5. Hardware testing is pending.
+T13.2 is a prerelease for Air FW5. Hardware testing is pending.
 
 **Supported systems** include native GBA, NES, Game Boy, Game Boy Color, Game Gear, Master System, Atari Lynx.
-Check the Help screen for **Breeze 0.13.1 / T13.1**. The supplied checker uses
-the same kernel profile. T13.1 accepts compatible builds without per-build
+Check the Help screen for **Breeze 0.13.2 / T13.2**. The supplied checker uses
+the same kernel profile. T13.2 accepts compatible builds without per-build
 approval. Earlier T8 kernels still check specific binaries.
 
 Breeze reads the emulator during **installation from SD** and writes it
@@ -22,8 +22,8 @@ Keep games in normal folders outside the hidden `BREEZE` directory.
 | NES | `Example.nes` | `pocketnes.gba` | `PNES` | `Example.nes.esv` |
 | Game Boy | `Example.gb` | `jagoombacolor.gba` | `GMBC` | `Example.gb.esv` |
 | Game Boy Color | `Example.gbc` | `jagoombacolor.gba` | `GMBC` | `Example.gbc.esv` |
-| Game Gear | `Example.gg` | `s8gba.gba` | `S8GE` | `Example.gg.esv` |
-| Master System | `Example.sms` | `s8gba.gba` | `S8GE` | `Example.sms.esv` |
+| Game Gear | `Example.gg` | `gggba.gba` | `GGGE` | `Example.gg.esv` |
+| Master System | `Example.sms` | `smsgba.gba` | `SMSE` | `Example.sms.esv` |
 | Atari Lynx | `Example.lnx` | `lodjurgba.gba` | `LODE` | `Example.lnx.esv` |
 
 Lynx also requires your own `/BREEZE/EMU/lynxboot.img`.
@@ -35,7 +35,7 @@ the extension. Use unique filenames across folders.
 
 **Finish pending backups in the old kernel before upgrading or downgrading.**
 Copy the entire `/SAVER/` folder to a computer first, including `Breeze`.
-If T13.1 finds pending emulator data without a known owner, check the target
+If T13.2 finds pending emulator data without a known owner, check the target
 name before approving a backup. Keep the card inserted and power stable
 while a file is being written. Recovery cannot guarantee an intact FAT
 filesystem after power loss.
@@ -98,14 +98,14 @@ patch sites or reserve space for the add-on.
 
 ## Installing and updating
 
-1. Use an EZ-FLASH Air already on **FW5**. T13.1 does not update the FPGA.
+1. Use an EZ-FLASH Air already on **FW5**. T13.2 does not update the FPGA.
    Finish any pending save backup on your current kernel. Back up the
    card, especially `SAVER`, and keep a working kernel on your computer.
 2. For a kernel upgrade, copy `ezairkernel.bin` to the microSD root.
-   The local package is `build/Breeze-0.13.1-T13.1/`. With power off,
+   The local package is `build/Breeze-0.13.2-T13.2/`. With power off,
    insert the card in Mode A. Hold **R** during power-on, confirm with
    **A**, keep power stable and follow the completion prompt. Check Help
-   for **Breeze 0.13.1 / T13.1** and **FW5**. Skip this step for later emulator swaps.
+   for **Breeze 0.13.2 / T13.2** and **FW5**. Skip this step for later emulator swaps.
 3. Put a trusted, standalone GBA cartridge build at the path above.
    Do not use ZIPs, multiboot builds, or compilations with games or BIOS
    data already appended. Keep **Verify writes** enabled in Breeze settings.
@@ -161,7 +161,7 @@ loader, clock, mapper and save routines work. A damaged or incompatible
 build can still boot to a black screen, crash or corrupt saves. NOR
 verification compares written data with the requested bytes.
 
-### What T13.1 checks
+### What T13.2 checks
 
 All numeric offsets below are hexadecimal unless a byte count is given.
 
@@ -215,6 +215,8 @@ selects a patch.
 
 ### Game Gear and Master System
 
+Breeze prefers `gggba.gba` for .gg and `smsgba.gba` for .sms. If the requested file is absent, Breeze tries the combined `s8gba.gba` (S8GE). A damaged or swapped dedicated file stops installation. Replace the bad file before retrying. Older NOR entries keep their embedded emulator. Save filenames and the 64-byte game record are unchanged.
+
 Append one 64-byte record followed by the unheadered game. Raw games must
 be 8 KiB through 2 MiB and divisible by four. The extension controls mode,
 even when a `.sms` file is in a Game Gear folder. SG-1000 is excluded.
@@ -225,7 +227,7 @@ The 32-byte title begins at decimal offset 32. It contains up to 31
 filename bytes followed by zero padding. Nonprintable and non-ASCII bytes
 become underscores. All other fields are zero.
 
-With Breeze S8GBA B1 or B2, use B and A for buttons 1 and 2. Start is Game Gear
+With Breeze Sega emulators, use B and A for buttons 1 and 2. Start is Game Gear
 Start or Master System Pause. Open the menu with **L+R**. For battery saves,
 save in the game and choose **File > Save NVRAM**. Wait for confirmation and
 allow Breeze to finish the next save backup. Game Gear EEPROM is unsupported.
@@ -264,7 +266,7 @@ and machine. Loading a snapshot restores its in-memory EEPROM. Choose
 **Save EEPROM** to keep that version or **Load EEPROM** to return to the
 separate battery save.
 
-## T13.1 library controls
+## T13.2 library controls
 
 Press **Start** on SD or NOR and choose **Search / filter / A-Z**.
 
@@ -290,7 +292,7 @@ Press **Start** on SD or NOR and choose **Search / filter / A-Z**.
   selection (default), SD root, NOR games, Favorites and Recent games.
   Exit with **B** or Save and return. Startup never launches a game.
 
-T13.1 reads T12 and T13 settings. Older builds cannot read new preferences.
+T13.2 reads T12 and T13 settings. Older builds cannot read new preferences.
 If T13 had two games with the same order identifier, their original relative
 order is unavailable. Move a game once to save the new, more precise order.
 A failed settings write restores the previous choices in memory.
@@ -326,7 +328,7 @@ not establish that the sector is damaged.
 
 ## Reference files
 
-These SHA-256 values identify specific examples. Other builds can pass T13.1.
+These SHA-256 values identify specific examples. Other builds can pass T13.2.
 
 | Example | SHA-256 |
 | --- | --- |

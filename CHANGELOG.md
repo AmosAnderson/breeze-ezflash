@@ -8,6 +8,14 @@ the vendor's FW5 migration.
 Dates follow the first recorded build or source commit. Each comparison
 links to the full changes, including tools, tests and packaging.
 
+## Breeze 0.13.2 / T13.2 (prerelease, hardware check pending)
+
+- Prefer gggba.gba for Game Gear and smsgba.gba for Master System.
+  Fall back to s8gba.gba only when the requested file is missing.
+- Check each file's game code before installing to NOR. Keep the existing
+  game record, save filenames and previously installed NOR games intact.
+- Test dedicated, swapped, malformed and legacy emulator files in mGBA.
+
 ## Breeze 0.13.1 / T13.1 (prerelease, hardware check pending)
 
 - Locate NOR hits by physical slot. Check the original SD directory when
