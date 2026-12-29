@@ -69,7 +69,7 @@ def splash():
                     w=(j+(j%6))//6
                     d.line((xx-w,h-r+j,xx+w,h-r+j),bg)
     mark(d,43,26,3)
-    text(d,72,55,'0.13.2 / AIR  T13.2',accent)
+    text(d,72,55,'0.13.3 / AIR  T13.3',accent)
     return im
 def header(tab,tint):
     im=Image.new('RGB',(240,20),'#172541')
@@ -78,7 +78,7 @@ def header(tab,tint):
     for i,(x,w,t) in enumerate([(66,29,'NOR'),(98,24,'SD'),(125,34,'Setup'),(163,30,'Help')]):
         if i==tab:d.rounded_rectangle((x,3,x+w,16),4,tint)
         text(d,x+(w-len(t)*6)//2+1,4,t,bg if tab==i else muted)
-    if tab>=2:text(d,204,4,'T13.2',white)
+    if tab>=2:text(d,204,4,'T13.3',white)
     return im
 
 def resource(original):

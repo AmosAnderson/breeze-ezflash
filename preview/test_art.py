@@ -63,6 +63,8 @@ def card(code, bmp, short_rom=False, saved_theme=None, entries=None, last=b"", f
     header = bytes(0xac) + code.encode('ascii')
     game = add('GAME.GBA', header[:-1] if short_rom else header)
     # The third selected row previously repainted two lines over the image.
+    if callable(entries):
+        entries=entries(add)
     games = add('GAMES', entries if entries is not None else add('A.GBA', bytes(192)) + add('B.GBA', bytes(192)) + game, True)
     images = b''
     if bmp is not None:
@@ -421,7 +423,154 @@ verify_text('Z0001541',10,92)
 mgba.dll.retro_unload_game()
 print('Cancellation and forward/backward paging across four search batches OK')
 
-mgba.load(bytearray(Path('build/Breeze-T13.2.gba').read_bytes()))
+def tree(add):
+    def folder(name,children,flags=0):
+        entry=bytearray(add(name,children,True))
+        entry[11]|=flags
+        return bytes(entry)
+    ignored=directory_entry('SKIP.GBA',0)
+    return (directory_entry('LOCAL.GB',0) +
+            folder('ARCHIVE',folder('EAST',directory_entry('ABC.GBA',0)) +
+                   folder('WEST',directory_entry('ABC.GBA',0) + directory_entry('ABC.NES',0))) +
+            folder('OTHER',directory_entry('ZED.LNX',0)) +
+            folder('EMPTY',b'') + folder('HIDDEN',ignored,2) + folder('SYSTEM',ignored,4) +
+            directory_entry('IGNORED.TXT',0))
+
+def capture(name):
+    from PIL import Image
+    data,w,h,pitch=mgba.frame
+    screen=Image.frombytes('RGB',(w,h),data,'raw',['BGR;15','BGRX','BGR;16'][mgba.fmt],pitch)
+    screen.save('build/Tree-'+name+'.png')
+
+search=(3,4,4,8)
+browser(tree,cart=True)
+keys(8,*search)
+verify_text('[ ] Include subfolders',10,109)
+keys(3)
+verify_text('SD MATCHES   1 / 1',9,5)
+keys(0,4,8)
+verify_text('[x] Include subfolders',10,109)
+capture('keyboard')
+keys(3)
+verify_text('TREE MATCHES   1 / 5',9,5)
+verify_text('/GAMES',9,117)
+keys(5,5)
+verify_text('/GAMES/ARCHIVE/WEST',9,117)
+capture('results')
+keys(2)
+verify_text('/GAMES/ARCHIVE/WEST/ABC.GBA',12,28)
+capture('path')
+keys(0,8)
+mgba.run(60)
+verify_text('ABC',24,22)
+verify_text('A Open    B Results',7,146)
+capture('located')
+keys(0)
+verify_text('TREE MATCHES   3 / 5',9,5)
+verify_text('/GAMES/ARCHIVE/WEST',9,117)
+keys(4,8)
+mgba.run(60)
+verify_text('ABC',24,22)
+keys(0,0,0)
+verify_text('ARCHIVE',24,24)
+keys(*search)
+verify_text('[x] Include subfolders',10,109)
+keys(10,11,2)
+verify_text('TREE MATCHES   1 / 2',9,5)
+verify_text('/GAMES/ARCHIVE/EAST',9,117)
+keys(0,11,3)
+verify_text('No games found',17,55)
+mgba.dll.retro_unload_game()
+
+# A search from a child excludes its siblings, even with identical names.
+browser(tree)
+keys(8,8,8,*search)
+verify_text('[ ] Include subfolders',10,109)
+keys(4,8,3)
+verify_text('TREE MATCHES   1 / 1',9,5)
+verify_text('/GAMES/ARCHIVE/EAST',9,117)
+mgba.dll.retro_unload_game()
+print('Recursive scope, visibility, filters, duplicate locations, details, return and reset OK')
+
+# At the root, ignore the firmware directory but allow arbitrary other names.
+def widespread(add):
+    def group(letter):
+        return add('SET'+letter,b''.join(directory_entry(letter+'%07d.GB'%i,0)
+                                          for i in range(110)),True)
+    return b''.join(group(c) for c in 'ABCD')
+browser(widespread)
+keys(*search,4,8,3)
+mgba.run(160)
+verify_text('TREE MATCHES   1 / 440',9,5)
+keys(4)
+mgba.run(140)
+verify_text('D0000109',10,37)
+verify_text('/GAMES/SETD',9,117)
+keys(5)
+mgba.run(80)
+verify_text('TREE MATCHES   1 / 440',9,5)
+verify_text('A0000000',10,22)
+keys(4)
+mgba.run(160)
+verify_text('TREE MATCHES   440 / 440',9,5)
+for i in range(15):
+    keys(6)
+    mgba.run(50)
+verify_text('TREE MATCHES   350 / 440',9,5)
+verify_text('D0000019',10,37)
+keys(0,0,*search)
+mgba.held=3
+mgba.run(4)
+mgba.held=0
+mgba.run(10)
+mgba.held=-1
+mgba.run(60)
+verify_text('[x] Include subfolders',10,109)
+mgba.dll.retro_unload_game()
+print('Recursive root search, cross-folder cache misses, wraparound and cancellation OK')
+
+# Verify both pages of a long path and report skipped over-limit children.
+def deep(add):
+    payload=vfat_entry('X'*86+'-LAST.GB',directory_entry('LONG~1.GB',0))
+    payload+=add('BOUNDARY',add('DEEPER',directory_entry('NO.GB',0),True),True)
+    for c in 'CBA':
+        payload=vfat_entry(c*79,add(c+'~1',payload,True))
+    return payload
+browser(deep)
+keys(*search,4,8,3)
+mgba.run(60)
+verify_text('TREE MATCHES   1 / 1',9,5)
+verify_text('Partial',186,5)
+keys(2)
+verify_text('/GAMES/'+'A'*29,12,28)
+keys(8)
+verify_text('X'*36,12,28)
+verify_text('X'*9+'-LAST.GB',12,41)
+keys(0,8)
+mgba.run(80)
+verify_text('X'*20,24,39)
+keys(0)
+verify_text('TREE MATCHES   1 / 1',9,5)
+mgba.dll.retro_unload_game()
+
+# Locate and return to a file on the second browser part.
+def split(add):
+    return add('CUSTOM',b''.join(directory_entry('Z%07d.GB'%i,0) for i in range(512))+
+               directory_entry('ABC.GB',0),True)
+browser(split)
+keys(*search,4,8,5,2)
+mgba.run(160)
+verify_text('TREE MATCHES   1 / 1',9,5)
+verify_text('/GAMES/CUSTOM',9,117)
+keys(8)
+mgba.run(240)
+verify_text('ABC',24,24)
+keys(0)
+verify_text('TREE MATCHES   1 / 1',9,5)
+mgba.dll.retro_unload_game()
+print('Multi-page paths, skipped folders and locate after file 512 OK')
+
+mgba.load(bytearray(Path('build/Breeze-T13.3.gba').read_bytes()))
 mgba.run(80)
 keys(10,3,4,4,8,5,8) # NOR > A-Z
 verify_text("Advance Wars",24,24)

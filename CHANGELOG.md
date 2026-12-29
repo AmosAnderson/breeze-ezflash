@@ -5,13 +5,37 @@ These custom kernels build on the official EZ-FLASH Air 1.06
 They require FW5 already installed. None includes an FPGA update or performs
 the vendor's FW5 migration.
 
-Dates follow the first recorded build or source commit. Each comparison
-links to the full changes, including tools, tests and packaging.
+This log includes local builds as well as [published releases](https://github.com/AmosAnderson/breeze-ezflash/releases).
+For the current version, see [installation and rollback](EMULATORS.md#installing-and-updating)
+and the [test guide](preview/README.md).
 
-## Breeze 0.13.2 / T13.2 (prerelease, hardware check pending)
+## Breeze 0.13.3 / T13.3 (local test build, hardware check pending)
 
-- Prefer gggba.gba for Game Gear and smsgba.gba for Master System.
-  Fall back to s8gba.gba only when the requested file is missing.
+### Search
+
+- On SD, **Include subfolders** searches the current folder and its
+  descendants. It starts off, stays set during the session and resets on
+  restart. Existing visibility rules, title and initial searches, system
+  filters and installed status apply at every level.
+- Show folder and match counts while scanning. **B** cancels. Recursive
+  results show the selected folder, **Select** opens the complete path
+  and **Partial** flags skipped entries. Press **A** to locate a game and
+  **B** immediately to return to the selected result.
+- Keep two batches of 90 full paths in RAM. Search creates no card index.
+  Existing single-folder and NOR searches remain available.
+
+### Upgrade and verification
+
+- From T13.2, replace only `ezairkernel.bin`. The preference format, NOR
+  layout and emulator selection are unchanged. Back up the card first.
+- Desktop tests cover nested folders, duplicate names, filters, cancellation,
+  cache misses, path limits, locating a match after file 512 and return to
+  results. Physical timing and exFAT depth handling still need testing.
+
+## Breeze 0.13.2 / T13.2 (local test build, hardware check pending)
+
+- Prefer `gggba.gba` for Game Gear and `smsgba.gba` for Master System.
+  Fall back to `s8gba.gba` only when the requested file is missing.
 - Check each file's game code before installing to NOR. Keep the existing
   game record, save filenames and previously installed NOR games intact.
 - Test dedicated, swapped, malformed and legacy emulator files in mGBA.

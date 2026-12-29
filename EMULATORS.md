@@ -1,15 +1,59 @@
-# External emulators on Breeze 0.13.2 / T13.2
+# Breeze 0.13.3 / T13.3 setup and reference
 
-T13.2 is a prerelease for Air FW5. Hardware testing is pending.
+**EZ-FLASH Air on FW5 only.** This local build has passed desktop tests.
+Physical cartridge testing is pending. Check the version in Help before
+installing. The kernel does not update the FPGA.
+
+[Install or upgrade](#installing-and-updating) |
+[Card layout](#card-layout) |
+[Search and controls](#t133-library-controls) |
+[Save recovery](#save-migration-and-recovery) |
+[NOR recovery](#browsing-and-nor-recovery) |
+[Troubleshooting](#troubleshooting)
 
 **Supported systems** include native GBA, NES, Game Boy, Game Boy Color, Game Gear, Master System, Atari Lynx.
-Check the Help screen for **Breeze 0.13.2 / T13.2**. The supplied checker uses
-the same kernel profile. T13.2 accepts compatible builds without per-build
-approval. Earlier T8 kernels still check specific binaries.
+The included checker matches the kernel profile. Native games need no
+emulator. For other systems, Breeze copies the emulator into NOR flash
+during installation. Replacing an emulator on the card affects future
+installs only.
 
-Breeze reads the emulator during **installation from SD** and writes it
-with the game to NOR. Each install keeps that copy. Changing a file on SD
-does not change games already in NOR. Native GBA games need no emulator.
+## Installing and updating
+
+**Coming from T13.2?** The full build needs only a kernel update. Keep
+your emulator files, settings and installed NOR games. If you use a
+reduced build, check that you have the intended profile before updating.
+
+1. Finish any pending save backup in the old kernel. Copy the entire
+   microSD to your computer. Include `SAVER/Breeze/`, `BREEZE/EMU/` and
+   both preference files, `BREEZE/A.DAT` and `BREEZE/B.DAT`, if present.
+   Keep a known working kernel for rollback.
+2. For a kernel upgrade, copy `ezairkernel.bin` to the microSD root.
+   In a source build, find it in `build/Breeze-0.13.3-T13.3/`. With power off,
+   insert the card in Mode A. Hold **R** during power-on, confirm with
+   **A**, keep power stable and follow the completion prompt. Check Help
+   for **Breeze 0.13.3 / T13.3** and **FW5**. Skip this step for later emulator swaps.
+3. For emulation, copy trusted cartridge builds to the [paths below](#card-layout).
+   Do not use ZIPs, multiboot builds, or compilations with games or BIOS
+   data already appended. Keep **Verify writes** enabled in Breeze settings.
+4. Select a game on **SD**, press **A** and confirm. Select the installed
+   entry on **NOR** and choose **Play game**. Test controls, sound, saves
+   and reloading after a power cycle with a disposable save first.
+
+### Switching builds
+
+Power off and replace just the emulator file on SD. To compare two builds,
+install a copy of the game under a new base name. For example, `Test A.gb`
+and `Test B.gb` have separate saves. Changing a folder alone does not
+isolate a save. NES, GB and GBC use separate save names.
+
+To reuse a name, finish pending backups, copy `SAVER` to your computer,
+remove only that NOR game and reinstall it from SD. Avoid **Format NOR**.
+Changing emulator versions does not convert old saves or save states.
+For rollback, restore the previous emulator and reinstall affected games.
+To restore an older kernel, repeat the Mode A procedure with its update
+and use emulators that version accepts. Preserve newer saves separately
+before restoring anything. If the older kernel cannot read the preferences,
+restore its matching `A.DAT` and `B.DAT` from your backup with the power off.
 
 ## Card layout
 
@@ -19,23 +63,27 @@ Keep games in normal folders outside the hidden `BREEZE` directory.
 
 | System | Game | Filename in /BREEZE/EMU/ | Required game code | Example save in /SAVER |
 | --- | --- | --- | --- | --- |
+| Native GBA | `Example.gba` | None | None | `Example.sav` |
 | NES | `Example.nes` | `pocketnes.gba` | `PNES` | `Example.nes.esv` |
 | Game Boy | `Example.gb` | `jagoombacolor.gba` | `GMBC` | `Example.gb.esv` |
 | Game Boy Color | `Example.gbc` | `jagoombacolor.gba` | `GMBC` | `Example.gbc.esv` |
 | Game Gear | `Example.gg` | `gggba.gba` | `GGGE` | `Example.gg.esv` |
 | Master System | `Example.sms` | `smsgba.gba` | `SMSE` | `Example.sms.esv` |
+| S8GBA fallback | `.gg` or `.sms` | `s8gba.gba` | `S8GE` | Same as the dedicated emulator |
 | Atari Lynx | `Example.lnx` | `lodjurgba.gba` | `LODE` | `Example.lnx.esv` |
 
 Lynx also requires your own `/BREEZE/EMU/lynxboot.img`.
 Keep the spelling `jagoombacolor.gba` even if your source directory uses another name.
 Use extracted files. Limit emulator game filenames to 96 bytes including
-the extension. Use unique filenames across folders.
+the extension. Use unique filenames across folders. For example, name two
+regional releases `Rally (USA).gb` and `Rally (Europe).gb`. Folder names
+alone cannot separate their saves or installed-game matches.
 
 ## Save migration and recovery
 
 **Finish pending backups in the old kernel before upgrading or downgrading.**
 Copy the entire `/SAVER/` folder to a computer first, including `Breeze`.
-If T13.2 finds pending emulator data without a known owner, check the target
+If T13.3 finds pending emulator data without a known owner, check the target
 name before approving a backup. Keep the card inserted and power stable
 while a file is being written. Recovery cannot guarantee an intact FAT
 filesystem after power loss.
@@ -96,37 +144,6 @@ Reinstall native games to apply new reset or cheat settings. If **Use clean
 install** appears, choose Clean. Breeze could not verify the interrupt
 patch sites or reserve space for the add-on.
 
-## Installing and updating
-
-1. Use an EZ-FLASH Air already on **FW5**. T13.2 does not update the FPGA.
-   Finish any pending save backup on your current kernel. Back up the
-   card, especially `SAVER`, and keep a working kernel on your computer.
-2. For a kernel upgrade, copy `ezairkernel.bin` to the microSD root.
-   The local package is `build/Breeze-0.13.2-T13.2/`. With power off,
-   insert the card in Mode A. Hold **R** during power-on, confirm with
-   **A**, keep power stable and follow the completion prompt. Check Help
-   for **Breeze 0.13.2 / T13.2** and **FW5**. Skip this step for later emulator swaps.
-3. Put a trusted, standalone GBA cartridge build at the path above.
-   Do not use ZIPs, multiboot builds, or compilations with games or BIOS
-   data already appended. Keep **Verify writes** enabled in Breeze settings.
-4. Select a game on **SD**, press **A** and confirm. Select the installed
-   entry on **NOR** and choose **Play game**. Test controls, sound, saves
-   and reloading after a power cycle with a disposable save first.
-
-### Switching builds
-
-Power off and replace just the emulator file on SD. To compare two builds,
-install a copy of the game under a new base name. For example, `Test A.gb`
-and `Test B.gb` have separate saves. Changing a folder alone does not
-isolate a save. NES, GB and GBC now use separate save names.
-
-To reuse a name, finish pending backups, copy `SAVER` to your computer,
-remove only that NOR game and reinstall it from SD. Avoid **Format NOR**.
-Changing emulator versions does not convert old saves or save states.
-For rollback, restore the previous emulator and reinstall affected games.
-To restore an older kernel, repeat the Mode A procedure with its update
-and use emulators that version accepts.
-
 ## Building or sourcing an emulator
 
 Use the [upstream sources](#distribution) or another trusted implementation
@@ -143,7 +160,7 @@ Renaming a different emulator cannot make it understand the format.
 
 The included `check_emu.py` uses Python 3 and the standard library. It
 reads the named files without executing or modifying them. From the kernel
-source root, for example, run
+source root, substitute your card drive for `K:` and run the relevant checks.
 
 ```powershell
 python preview/check_emu.py K:/BREEZE/EMU/pocketnes.gba
@@ -161,7 +178,7 @@ loader, clock, mapper and save routines work. A damaged or incompatible
 build can still boot to a black screen, crash or corrupt saves. NOR
 verification compares written data with the requested bytes.
 
-### What T13.2 checks
+### What T13.3 checks
 
 All numeric offsets below are hexadecimal unless a byte count is given.
 
@@ -215,7 +232,21 @@ selects a patch.
 
 ### Game Gear and Master System
 
-Breeze prefers `gggba.gba` for .gg and `smsgba.gba` for .sms. If the requested file is absent, Breeze tries the combined `s8gba.gba` (S8GE). A damaged or swapped dedicated file stops installation. Replace the bad file before retrying. Older NOR entries keep their embedded emulator. Save filenames and the 64-byte game record are unchanged.
+Since T13.2, Breeze prefers `gggba.gba` for `.gg` and `smsgba.gba` for
+`.sms`. An existing `s8gba.gba` still works when the dedicated file is
+absent. A swapped, unreadable or invalid dedicated file stops installation.
+Check the exact files you use with the matching package checker.
+
+```powershell
+python check_emu.py K:/BREEZE/EMU/gggba.gba K:/BREEZE/EMU/smsgba.gba
+python check_emu.py K:/BREEZE/EMU/s8gba.gba
+```
+
+Replace `K:` with the card drive. For a private B8 build, open **L+R > About**
+on a newly installed game to check the selected emulator. Boost is the
+default. Fast and Boost skip sprite collision and overflow flags. Boost
+also approximates CPU behavior. If a game glitches, select **Normal**
+under **Machine > Performance** and reset.
 
 Append one 64-byte record followed by the unheadered game. Raw games must
 be 8 KiB through 2 MiB and divisible by four. The extension controls mode,
@@ -266,7 +297,19 @@ and machine. Loading a snapshot restores its in-memory EEPROM. Choose
 **Save EEPROM** to keep that version or **Load EEPROM** to return to the
 separate battery save.
 
-## T13.2 library controls
+## T13.3 library controls
+
+| From the browser | Action |
+| --- | --- |
+| D-pad | Move up or down. Left and Right page through a list. |
+| **L** from SD / **R** from NOR | Go to NOR / return to SD. |
+| **R** from SD | Open Setup. From Setup, **R** opens Help and **L** returns to the library. |
+| **A** / **B** | Open a folder or game menu / go back. |
+| **Start** | Open the library menu for favorites, recently played games, restore, storage, settings and search. |
+| **Select** | Toggle cover art. Inside search, Select has a different role. |
+| **L + Start** on an SD file | Request deletion. Check the full path before confirming. |
+
+### Search and locate
 
 Press **Start** on SD or NOR and choose **Search / filter / A-Z**.
 
@@ -276,15 +319,39 @@ Press **Start** on SD or NOR and choose **Search / filter / A-Z**.
 - Press **Start** for a partial title search, or leave the text empty for
   all matches. **Select** uses just the highlighted letter or digit as the
   first character. Both searches respect the filters.
-- SD search scans every part of the current folder in directory order.
-  It skips subfolders, hidden files, unsupported extensions and names over
-  99 bytes. NOR results follow the current display order. Left and Right
-  page through results. **B** cancels a scan or returns to editing.
-  Long results scroll. Press **Select** for the full filename and **B**
-  to return. **A** locates the exact NOR slot or the original SD path in
-  the browser. Each tab remembers its query until reset.
+- SD search starts in the **current folder only**. To search that folder
+  and its descendants, press **Up** from the top keyboard row, then **A**
+  on **Include subfolders**. Press **Start** to search. The checkbox stays
+  set until you turn it off or restart. It never changes NOR search.
+- To search the entire visible card, start at the SD root. No particular
+  game folder names are required. The browser omits hidden, system and
+  dot entries and hides BREEZE under the root and SAVER. Only supported
+  game extensions appear. NOR results follow the current display order.
+- **B** cancels a scan or returns to editing. Use **Left / Right** to page.
+  Long titles scroll. Recursive results show the selected game's folder.
+  Press **Select** for the full path, **A** for another page and **B** to
+  return. **Partial** means some entries exceeded browser limits or could
+  not be opened. Keep names within 99 bytes and folder paths within 255
+  bytes. The filesystem can also limit directory depth.
+- **A** locates the game in the browser. After a recursive search, press
+  **B** immediately to reopen the same results at your selection. Press
+  **B** again to edit the query in the original folder. Moving or taking
+  another browser action ends this shortcut. No SD index is written.
+
+**Example.** Starting in `/Games/Handheld/` with **Include subfolders**
+enabled finds games under `/Games/Handheld/USA/` and
+`/Games/Handheld/Europe/`. It skips `/Games/Console/`. If both results
+have the same name, inspect the full path before choosing one. The
+installed filter compares filenames across all folders.
+
+### Favorites, sorting and startup
+
+- **Start > Add favorite** stores up to eight favorites. SD favorites use
+  the full path. NOR favorites use the installed name. **Recently played**
+  lists up to ten NOR launches. Selecting an entry locates it in the browser.
 - On NOR, highlight a game and open **Start > NOR order / move**. Choose a
-  sort or **Move selected game** and pick the desired final row. A move
+  sort by catalog, title, recent play, size or favorites. To set a custom
+  order, choose **Move selected game** and pick the final row. A move
   saves the displayed order as Manual. New titles follow the saved rows.
   Favorites first uses NOR favorites. Sorting leaves the physical games,
   saves and Mode B boot slot in place.
@@ -292,7 +359,10 @@ Press **Start** on SD or NOR and choose **Search / filter / A-Z**.
   selection (default), SD root, NOR games, Favorites and Recent games.
   Exit with **B** or Save and return. Startup never launches a game.
 
-T13.2 reads T12 and T13 settings. Older builds cannot read new preferences.
+### Preferences and rollback
+
+T13.3 uses the T13.1 and T13.2 preference format and reads T12 and T13
+settings. T13 and earlier cannot read newly saved preferences.
 If T13 had two games with the same order identifier, their original relative
 order is unavailable. Move a game once to save the new, more precise order.
 A failed settings write restores the previous choices in memory.
@@ -303,6 +373,10 @@ and B.DAT) along with your SAVER directory before upgrading.
 
 | Message or symptom | What to do |
 | --- | --- |
+| No games found | Check the current folder, **Include subfolders**, text, system and installed filters. Clear the text and press Start to list every match. |
+| **Partial** | Some names or paths were too long, or a subfolder could not open. Check the limits above. Starting in a smaller folder can help isolate the problem. |
+| **File no longer found** | Breeze could not locate the original SD path. Check the card and search again. |
+| **Preferences not saved** | The previous settings are active. Check card space, write protection and the `BREEZE` directory before retrying. |
 | **Emulator missing** | Check the displayed path, doubled extensions and nested folders. Extract the executable first. |
 | **Check emulator file** | Run the checker. Check game code, alignment, header and readability. If it passes locally, recheck the copy on SD. |
 | **Check emulator version** | Check Help. T8 and earlier profiles use the older per-build rules. |
@@ -328,7 +402,7 @@ not establish that the sector is damaged.
 
 ## Reference files
 
-These SHA-256 values identify specific examples. Other builds can pass T13.2.
+These SHA-256 values identify specific examples. Other builds can pass T13.3.
 
 | Example | SHA-256 |
 | --- | --- |
@@ -336,6 +410,9 @@ These SHA-256 values identify specific examples. Other builds can pass T13.2.
 | PocketNES B1 | `2cf8f9038b456babeea0fed317814e39be17cc8aa22acb4927c93c0e30b0e194` |
 | Jagoomba Color B2 | `d7e546c5232a16d6e2fbf8199d8aeb4cb60636c60b4976626fc27a1f42a5247f` |
 | Jagoomba Color B1 | `5255b6b2db1184e2fc88ddb90429d00c3f0ae6d995e00b912841b0ae6a5bf29a` |
+| S8GBA B8 dedicated GG | `740b9bc8fdf9eb4bc0d28ba01704057a5ea95ac04e685fa2a5b4f31c6233980b` |
+| S8GBA B8 dedicated SMS | `feab0e217ca8f7a5468216a00b150fc4d803bdc01a7f39f6f95aedf9f5ad2c9a` |
+| S8GBA B8 combined | `3a8639c6809dd5bf4a73d13fd9b4824357788359d8fdc39fd7f925b11dd8b2d2` |
 | S8GBA B2 | `8ef8adcd944e48fc4cdbf3d3e6deff62892ea7002a397b5cc15efeae2fb200da` |
 | S8GBA B1 | `a3359d98510b7b83c030e373eaf22250a38712c5ffc86c0033a6f4a135b6e657` |
 | LodjurGBA B3 | `b724a7697c29ea81a15ce3df21f74e9c9a5319ae4ef7414c33788ebb0d94bdbf` |

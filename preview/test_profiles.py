@@ -4,15 +4,16 @@ from pathlib import Path
 import runpy
 
 for folder, label, profile in [
-        ("Breeze-0.13.2-T13.2", "Breeze 0.13.2 / T13.2", "full"),
-        ("Breeze-T13.2-S8", "Breeze T13.2 / S8", "s8"),
-        ("Breeze-T13.2-B1", "Breeze T13.2 / B1", "b1")]:
+        ("Breeze-0.13.3-T13.3", "Breeze 0.13.3 / T13.3", "full"),
+        ("Breeze-T13.3-S8", "Breeze T13.3 / S8", "s8"),
+        ("Breeze-T13.3-B1", "Breeze T13.3 / B1", "b1")]:
     dest = Path("build") / folder
     kernel = (dest / "ezairkernel.bin").read_bytes()
     assert sha256(kernel).hexdigest() == (dest / "SHA256.txt").read_text().split()[0]
     checker = runpy.run_path(str(dest / "check_emu.py"))
     guide = (dest / "EMULATORS.md").read_text(encoding="utf-8")
     assert label.encode() in kernel and f"for **{label}** and **FW5**" in guide
+    assert "Include subfolders" in guide
     assert folder in guide and checker["PROFILE"] == profile
     assert ("Atari Lynx" in guide) == (profile == "full")
     assert ("Game Gear" in guide) == (profile != "b1")

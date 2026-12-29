@@ -44,6 +44,7 @@ struct prefs {
 };
 static struct prefs pref EWRAM_BSS;
 static u16 sdpos,norpos;
+static int includeChildren,returnToHits;
 static u8 view[MAX_NOR];
 static const char *boots[]={"Last selection","SD root","NOR games","Favorites","Recent games"};
 static const char *sorts[]={"Catalog order","Title A-Z","Recent first","Largest first","Favorites first","Manual order"};
@@ -152,6 +153,7 @@ void bzResetState(void) {
     memset(&pref,0,sizeof pref);
     pref.clean=1; pref.speed=1; pref.verify=1; pref.art=gl_show_Thumbnail;
     sdpos=norpos=0;
+    includeChildren=returnToHits=0;
     sdPart=longNames=0;sdParts=1;
 }
 static u32 check(struct prefs *v) {
@@ -502,6 +504,10 @@ static void clockbar(void) {
 static void footer(int page,int pos,int count) {
     char msg[38];
     Clear(0,145,240,15,BZ_PANEL,1);
+    if(page==SD_list && returnToHits){
+        bzText("A Open    B Results    Start Menu",7,146,bzAccent);
+        return;
+    }
     if(page==NOR_list && !nor_error){
         u32 free,best;usage(&free,&best);
         sprintf(msg,"%luM free  %luM max",free/8,best/8);
@@ -581,6 +587,11 @@ static void options(void) {
         apply();
     }
 }
+static int visibleEntry(const char *folder,const FILINFO *info){
+    const char *s=info->fname;
+    if((info->fattrib&(AM_HID|AM_SYS)) || *s=='.')return 0;
+    return strcasecmp(s,"BREEZE") || (strcmp(folder,"/") && strcasecmp(folder,"/SAVER"));
+}
 // Keep bounded RAM use while making every directory entry reachable. Each
 // part holds up to 256 folders and 512 files, naturally sorted within the part.
 // For a saved path or the parent folder we locate its part on the first pass.
@@ -596,13 +607,11 @@ static void refreshFind(const char *target) {
         folder_total=game_total_SD=longNames=0;
         sdParts=1;
         if(f_opendir(&dir,currentpath)!=FR_OK){bzNotice("Cannot open folder","Check the microSD");return;}
-        int systemFolder=!strcmp(currentpath,"/") || !strcasecmp(currentpath,"/SAVER");
         for(;;) {
             if(f_readdir(&dir,&file)!=FR_OK){bzNotice("Directory read failed","Check the microSD");break;}
             char *s=file.fname;
             if(!*s)break;
-            if((file.fattrib&(AM_HID|AM_SYS)) || *s=='.')continue;
-            if(systemFolder && !strcasecmp(s,"BREEZE"))continue;
+            if(!visibleEntry(currentpath,&file))continue;
             if(strlen(s)>=100){longNames++;continue;}
             int folder=file.fattrib&AM_DIR;
             unsigned part=folder?dirs++/MAX_folder:files++/MAX_files;
@@ -857,6 +866,218 @@ static int results(int page,const struct query *q){
         bzNotice("File no longer found","Check the original folder");
     return 1;
 }
+// Recursive SD search. Keep the result pages below the artwork buffer
+// (0x10000) so Locate can display a thumbnail and still return to results.
+// End this lifetime before any other action can reuse pReadCache.
+#define TREE_ROWS 6
+#define TREE_BATCH (15*TREE_ROWS)
+#define TREE_DEPTH (MAX_path_len/2+1)
+struct treeResults {
+    char root[MAX_path_len],paths[2][TREE_BATCH][MAXPATH];
+    int cached[2],total,at;
+    unsigned part,pos,skipped;
+};
+struct treeWalk {
+    DIR dirs[TREE_DEPTH];
+    char path[MAX_path_len];
+    unsigned depth,folders,found,visited,skipped;
+};
+_Static_assert(sizeof(struct treeResults)<=0x10000,"tree result space");
+_Static_assert(sizeof(struct treeWalk)+0x10000<=MAX_pReadCache_size,"tree traversal space");
+
+static void closeWalk(struct treeWalk *w){
+    while(w->depth)f_closedir(&w->dirs[--w->depth]);
+}
+static int startWalk(struct treeWalk *w,const char *root){
+    closeWalk(w);
+    strcpy(w->path,root);
+    w->visited=w->skipped=w->found=0;
+    if(f_opendir(w->dirs,root)!=FR_OK)return 0;
+    w->folders=w->depth=1;
+    return 1;
+}
+// Each step keeps the parent's cursor open and advances it before descent.
+// The path length bounds depth even on a volume with cyclic directory links.
+static int walkHit(struct treeWalk *w,const struct query *q,char *out){
+    FILINFO info;
+    while(w->depth){
+        // libgba advances key repeat on each scanKeys(). Poll only B here
+        // so a single D-pad tap cannot repeat while loading another batch.
+        if(!(REG_KEYINPUT&KEY_B))return -2;
+        if(!(w->visited++%128)){
+            char msg[36];
+            snprintf(msg,sizeof msg,"Dirs %u  Hits %u   B Cancel",w->folders,w->found);
+            bzStatus(msg);
+        }
+        DIR *dir=&w->dirs[w->depth-1];
+        if(f_readdir(dir,&info)!=FR_OK)return -1;
+        char *s=info.fname;
+        if(!*s){
+            f_closedir(dir);w->depth--;
+            if(w->depth){
+                char *tail=strrchr(w->path,'/');
+                tail[tail==w->path]=0;
+            }
+            continue;
+        }
+        if(!visibleEntry(w->path,&info))continue;
+        if(strlen(s)>=100){w->skipped++;continue;}
+        unsigned len=strlen(w->path),sep=len!=1;
+        if(info.fattrib&AM_DIR){
+            if(w->depth>=TREE_DEPTH || len+sep+strlen(s)>=sizeof w->path){
+                w->skipped++;continue;
+            }
+            if(sep)w->path[len]='/';
+            strcpy(w->path+len+sep,s);
+            FRESULT r=f_opendir(&w->dirs[w->depth],w->path);
+            if(r!=FR_OK){
+                w->path[len]=0;
+                if(r==FR_NO_PATH || r==FR_INVALID_NAME || r==FR_NOT_ENOUGH_CORE ||
+                   r==FR_DENIED){w->skipped++;continue;}
+                return -1;
+            }
+            w->depth++;w->folders++;
+            continue;
+        }
+        if(!matches(s,q) || (q->status && (installed(s)>=0)!=(q->status==1)))continue;
+        if(out){
+            memcpy(out,w->path,len);
+            if(sep)out[len]='/';
+            strcpy(out+len+sep,s);
+        }
+        w->found++;
+        return 1;
+    }
+    return 0;
+}
+// First pass counts matches and caches two batches. Subsequent forward
+// misses continue the active walk. Backward misses can restart at the root.
+static int treeBatch(struct treeResults *t,struct treeWalk *w,const struct query *q,int batch){
+    unsigned first=batch*TREE_BATCH;
+    int initial=!t->total;
+    if(bzDemo){
+        // The preview library has one directory and ten in-memory files.
+        for(unsigned i=0;i<game_total_SD && t->total<TREE_BATCH;i++){
+            const char *s=pFilename_buffer[i].filename;
+            if(!matches(s,q) || (q->status && (installed(s)>=0)!=(q->status==1)))continue;
+            snprintf(t->paths[0][t->total++],MAXPATH,"/%s",s);
+        }
+        t->cached[0]=0;
+        return t->total;
+    }
+    if((!w->depth || w->found>first) && !startWalk(w,t->root))return -1;
+    unsigned stop=initial?2*TREE_BATCH:first+TREE_BATCH;
+    if(!initial && stop>t->total)stop=t->total;
+    while(initial || w->found<stop){
+        unsigned i=w->found;
+        char *dest=i>=first && i<stop?t->paths[i/TREE_BATCH%2][i%TREE_BATCH]:NULL;
+        int rc=walkHit(w,q,dest);
+        if(rc<0)return rc;
+        if(!rc){
+            if(!initial)return -1;
+            t->total=w->found;t->skipped=w->skipped;
+            t->cached[1]=t->total>TREE_BATCH?1:-1;
+            break;
+        }
+    }
+    t->cached[batch%2]=batch;
+    return t->total;
+}
+static void pathDetails(const char *key){
+    const char *p=key;
+    while(*p){
+        Clear(0,0,240,160,BZ_BG,1);
+        panel(5,4,230,152);
+        bzText("FULL PATH",12,11,bzAccent);
+        for(int row=0;*p && row<8;row++){
+            const char *start=p;
+            while(*p && p-start<36){
+                if((u8)*p>=0x81 && (u8)*p<=0xfe && p-start==35)break;
+                nameChar(&p);
+            }
+            DrawHZText12((char*)start,p-start,12,28+row*13,BZ_INK,1);
+        }
+        bzText(*p?"A More                   B Results":"B Results",12,137,BZ_MUTED);
+        for(;;){
+            unsigned k=press();
+            if(k&(KEY_B|KEY_SELECT))return;
+            if(*p && (k&KEY_A))break;
+        }
+    }
+}
+static void treeLocation(const char *key){
+    const char *end=strrchr(key,'/');
+    char folder[MAX_path_len];
+    unsigned n=end==key?1:end-key;
+    memcpy(folder,key,n);folder[n]=0;
+    const char *tail=folder;
+    while(strlen(tail)>33)nameChar(&tail);
+    if(tail!=folder)bzText("...",9,117,BZ_GOLD);
+    bzText(tail,tail==folder?9:27,117,BZ_GOLD);
+}
+static int browseTree(const struct query *q,int resume){
+    struct treeResults *t=(void*)pReadCache;
+    struct treeWalk *w=(void*)(pReadCache+0x10000);
+    w->depth=0;
+    if(!resume){
+        strcpy(t->root,currentpath);
+        t->pos=sdpos;t->part=sdPart;
+        t->at=t->total=t->skipped=0;
+        t->cached[0]=t->cached[1]=-1;
+    }
+    for(;;){
+        int at=t->at,batch=at/TREE_BATCH;
+        if(t->cached[batch%2]!=batch){
+            int rc=treeBatch(t,w,q,batch);
+            if(rc<=0){
+                closeWalk(w);
+                if(rc==-2)releaseKeys();
+                else if(rc==-1)bzNotice("Directory read failed","Check the microSD");
+                else bzNotice("No games found",t->skipped?"Some entries were skipped":"Try another name or filter");
+                break;
+            }
+        }
+        char (*paths)[MAXPATH]=t->paths[batch%2];
+        const char *key=paths[at%TREE_BATCH];
+        Clear(0,0,240,160,BZ_BG,1);
+        char head[40];
+        snprintf(head,sizeof head,"TREE MATCHES   %d / %d",at+1,t->total);
+        bzText(head,9,5,bzAccent);
+        if(t->skipped)bzText("Partial",186,5,BZ_GOLD);
+        int first=at/TREE_ROWS*TREE_ROWS;
+        for(int i=first;i<t->total && i<first+TREE_ROWS;i++){
+            int y=22+15*(i-first);
+            if(i==at)Clear(5,y-1,230,14,bzAccent,1);
+            DrawHZText12(strrchr(paths[i%TREE_BATCH],'/')+1,36,10,y,i==at?BZ_BG:BZ_INK,1);
+        }
+        treeLocation(key);
+        bzText("A Locate  Select Path  <> Page  B Edit",6,142,BZ_MUTED);
+        unsigned k=resultKey(strrchr(key,'/')+1,22+15*(at-first));
+        if(k&KEY_B)break;
+        if(k&KEY_SELECT){pathDetails(key);continue;}
+        if(k&KEY_A){
+            closeWalk(w);
+            int page=SD_list;
+            if(!jump(key,&page)){
+                bzNotice("File no longer found","Check the original folder");
+                break;
+            }
+            returnToHits=1;
+            return 1;
+        }
+        if(k&KEY_UP)t->at=at?at-1:t->total-1;
+        else if(k&KEY_DOWN)t->at=(at+1)%t->total;
+        else if(k&KEY_LEFT)t->at=at>=TREE_ROWS?at-TREE_ROWS:0;
+        else if(k&KEY_RIGHT)t->at=at+TREE_ROWS<t->total?at+TREE_ROWS:t->total-1;
+    }
+    closeWalk(w);
+    if(resume){
+        strcpy(currentpath,t->root);sdPart=t->part;sdpos=t->pos;
+        refresh();
+    }
+    return 0;
+}
+static struct query saved[2];
 static void findGames(int page){
     static const char keys[]="ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
     static const char *systems[]={"All","GBA","GBC","GB","NES"
@@ -868,7 +1089,6 @@ static void findGames(int page){
 #endif
     };
     static const char *status[]={"All","Installed","Uninstalled"};
-    static struct query saved[2];
     struct query *q=&saved[page];
     int at=0;
     for(;;){
@@ -880,7 +1100,7 @@ static void findGames(int page){
         panel(5,18,230,19);
         bzText(*q->text?q->text:"All titles",10,22,*q->text?BZ_INK:BZ_MUTED);
         for(int i=0;i<39;i++){
-            int x=5+19*(i%12),y=40+18*(i/12),w=18;
+            int x=5+19*(i%12),y=39+17*(i/12),w=18;
             char cell[2]={0};
             const char *label;
             if(i<36){cell[0]=keys[i];label=cell;}
@@ -888,25 +1108,39 @@ static void findGames(int page){
             Clear(x,y,w,16,i==at?bzAccent:BZ_PANEL,1);
             bzText(label,x+(w-6*strlen(label))/2,y+2,i==at?BZ_BG:BZ_INK);
         }
-        bzText("A Type    Start Search    B Back",9,119,BZ_INK);
-        bzText("Select  Jump to highlighted initial",9,138,BZ_MUTED);
+        if(page==SD_list){
+            Clear(5,108,227,15,at==39?bzAccent:BZ_PANEL,1);
+            bzText(includeChildren?"[x] Include subfolders":"[ ] Include subfolders",10,109,at==39?BZ_BG:BZ_INK);
+        }
+        bzText("A Choose    Start Search    B Back",9,127,BZ_INK);
+        bzText("Select  Jump to highlighted initial",9,142,BZ_MUTED);
         unsigned k=press();
         if(k&KEY_B)return;
         if(k&KEY_L)q->system=(q->system+1)%(sizeof systems/sizeof *systems);
         if(page==SD_list && (k&KEY_R))q->status=(q->status+1)%3;
-        if(k&KEY_LEFT)at=at>=36?36+(at-36+2)%3:at/12*12+(at+11)%12;
-        if(k&KEY_RIGHT)at=at>=36?36+(at-36+1)%3:at/12*12+(at+1)%12;
-        if(k&KEY_UP)at=at>=36?24+4*(at-36):at<12?36+at/4:at-12;
-        if(k&KEY_DOWN)at=at>=36?4*(at-36):at>=24?36+(at-24)/4:at+12;
-        if(k&KEY_A){
-            size_t n=strlen(q->text);
-            if(at==38)q->text[0]=0;
-            else if(at==37){if(n)q->text[n-1]=0;}
-            else if(n<sizeof q->text-1){q->text[n]=at==36?' ':keys[at];q->text[n+1]=0;}
+        if(at==39){
+            if(k&KEY_A)includeChildren^=1;
+            if(k&KEY_UP)at=36;
+            if(k&KEY_DOWN)at=0;
+        }else if(page==SD_list && (((k&KEY_UP) && at<12) || ((k&KEY_DOWN) && at>=36))){
+            at=39;
+        }else{
+            if(k&KEY_LEFT)at=at>=36?36+(at-36+2)%3:at/12*12+(at+11)%12;
+            if(k&KEY_RIGHT)at=at>=36?36+(at-36+1)%3:at/12*12+(at+1)%12;
+            if(k&KEY_UP)at=at>=36?24+4*(at-36):at<12?36+at/4:at-12;
+            if(k&KEY_DOWN)at=at>=36?4*(at-36):at>=24?36+(at-24)/4:at+12;
+            if(k&KEY_A){
+                size_t n=strlen(q->text);
+                if(at==38)q->text[0]=0;
+                else if(at==37){if(n)q->text[n-1]=0;}
+                else if(n<sizeof q->text-1){q->text[n]=at==36?' ':keys[at];q->text[n+1]=0;}
+            }
         }
         if((k&KEY_START) || ((k&KEY_SELECT) && at<36)){
             q->initial=((k&KEY_SELECT) && at<36)?keys[at]:0;
-            if(results(page,q))return;
+            if(page==SD_list && includeChildren){
+                if(browseTree(q,0))return;
+            }else if(results(page,q))return;
         }
     }
 }
@@ -999,6 +1233,14 @@ void bzBrowser(int demo) {
                 drawRow(page,*pos-top,*pos,1,page==SD_list && pref.art && *pos>=folder_total &&
                     !Check_file_type((char*)item(page,*pos)),(tick-80)/10);
             continue;
+        }
+        if(returnToHits){
+            returnToHits=0;
+            dirty=1;
+            if(down&KEY_B){
+                if(!browseTree(&saved[SD_list],1))findGames(SD_list);
+                top=0;releaseKeys();continue;
+            }
         }
         if(page==SD_list && sdParts>1) {
             if((k&KEY_LEFT) && !*pos && sdPart) {

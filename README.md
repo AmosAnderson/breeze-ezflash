@@ -1,103 +1,259 @@
 # Breeze for EZ-FLASH Air
 
-**Breeze 0.13.2 / T13.2** is an experimental kernel for cartridges already on
-FW5. Hardware testing is pending. The package contains no FPGA update.
+**Breeze 0.13.3 / T13.3** is a local test build for EZ-FLASH Air cartridges
+already on **FW5**. Breeze installs games from microSD to the cartridge's
+NOR flash, manages saves and lets you search your library. The kernel leaves
+the FPGA unchanged. Testing on physical hardware is pending.
 
-T13.2 is a prerelease. Before upgrading, finish pending backups and
-back up the entire card, including `SAVER` and `BREEZE`, to a computer. Read the
-[save migration and recovery guide](EMULATORS.md#save-migration-and-recovery).
+[Changes since stock](#what-changed-since-stock-air-106) |
+[Stability fixes](#stability-and-recovery-fixes) |
+[Card setup and upgrades](EMULATORS.md#installing-and-updating) |
+[Save recovery](EMULATORS.md#save-migration-and-recovery) |
+[Build and test](preview/README.md) |
+[Changelog](CHANGELOG.md)
 
-This T13.2 test build is local. The previous [T13.1 release](https://github.com/AmosAnderson/breeze-ezflash/releases/tag/v0.13.1) uses the combined Sega emulator.
+## Find a game
 
-Use `ezairkernel.bin` on Air FW5. The optional ZIP includes the same kernel,
-the setup guide, checker, checksum and notices. Obtain emulators separately.
+On the SD tab, open a folder and choose **Start > Search / filter / A-Z**.
+Search starts in that folder only. To include everything beneath it, press
+**Up** from the top keyboard row, then **A** on **Include subfolders**.
+Press **Start** to search. The checkbox resets to off when you restart.
 
-## T13.2 library controls
+![T13.3 search keyboard, nested results, full path and located game in mGBA](docs/Library-T13.3.png)
 
-Press **Start** on SD or NOR and choose **Search / filter / A-Z**.
+Start at the card root to search every visible folder. You can organize
+games by system, region or any other scheme. **Select** on a result shows
+the full path. **A** locates the file. Press **B** immediately afterward
+to return to the same recursive results. **B** also cancels a running scan.
 
-- Use the D-pad and **A** to type up to 24 letters, digits or spaces.
-  **L** cycles systems. On SD, **R** cycles All, Installed and Uninstalled.
-  Installed status uses the same filename comparison as the SD browser.
-- Press **Start** for a partial title search, or leave the text empty for
-  all matches. **Select** uses just the highlighted letter or digit as the
-  first character. Both searches respect the filters.
-- SD search scans every part of the current folder in directory order.
-  It skips subfolders, hidden files, unsupported extensions and names over
-  99 bytes. NOR results follow the current display order. Left and Right
-  page through results. **B** cancels a scan or returns to editing.
-  Long results scroll. Press **Select** for the full filename and **B**
-  to return. **A** locates the exact NOR slot or the original SD path in
-  the browser. Each tab remembers its query until reset.
-- On NOR, highlight a game and open **Start > NOR order / move**. Choose a
-  sort or **Move selected game** and pick the desired final row. A move
-  saves the displayed order as Manual. New titles follow the saved rows.
-  Favorites first uses NOR favorites. Sorting leaves the physical games,
-  saves and Mode B boot slot in place.
-- In **Start > Breeze settings > Startup**, press **A** to cycle Last
-  selection (default), SD root, NOR games, Favorites and Recent games.
-  Exit with **B** or Save and return. Startup never launches a game.
+See [library controls](EMULATORS.md#t133-library-controls) for filters,
+search limits, NOR sorting, favorites and startup options.
 
-T13.2 reads T12 and T13 settings. Older builds cannot read new preferences.
-If T13 had two games with the same order identifier, their original relative
-order is unavailable. Move a game once to save the new, more precise order.
-A failed settings write restores the previous choices in memory.
-For rollback, back up both existing preference files in /BREEZE (A.DAT
-and B.DAT) along with your SAVER directory before upgrading.
+## Install or upgrade
 
-## Bring your own emulators
+1. Confirm the cartridge is an Air on FW5. Finish pending backups in the
+   old kernel, then copy the whole card to a computer. Include `SAVER`,
+   `BREEZE` and a known working kernel for rollback.
+2. Copy the T13.3 `ezairkernel.bin` to the microSD root. **Upgrading from
+   T13.2 only requires the kernel file.** Existing NOR games retain their
+   emulators and saves. T13.1 and T13.2 preferences remain compatible.
+3. Safely eject the card. With power off, insert it and select Mode A.
+   Hold **R** during power-on, confirm with **A** and keep power stable
+   until the update finishes. Check Help for **Breeze 0.13.3 / T13.3**
+   and **FW5**.
+4. On SD, select an extracted game and press **A** to install it. Leave
+   **Verify writes** enabled. Press **L** for NOR and choose **Play game**.
+   Try a disposable save and check it after a power cycle.
 
-The default T13.2 kernel accepts compatible cartridge builds without
-per-version approval. Supply only the files you need in `/BREEZE/EMU/`.
-Breeze installs a copy with each game in NOR. Existing installations and
-native GBA games need no emulator files on the card.
+**Use unique filenames.** Two files with the same name in different folders
+can appear separately in search while sharing an installed-game match and
+save. Give different builds distinct names before installation.
 
-| Games | File | GBA code |
-| --- | --- | --- |
-| NES | `pocketnes.gba` | PNES |
-| Game Boy and Game Boy Color | `jagoombacolor.gba` | GMBC |
-| Game Gear | `gggba.gba` | GGGE |
-| Master System | `smsgba.gba` | SMSE |
-| Sega fallback | `s8gba.gba` | S8GE |
-| Atari Lynx | `lodjurgba.gba` plus your own `lynxboot.img` | LODE |
+## Emulators
 
-Use trusted builds. Header validation cannot establish compatibility
-or authenticity. The Lynx BIOS check remains mandatory. Only two known
-legacy PocketNES builds receive an RTC patch.
+Native GBA games run directly. For other systems, put compatible cartridge
+builds in `/BREEZE/EMU/` before installing games. The standard kernel package
+contains the OS, setup guide, checker, checksum and notices. It excludes
+emulators, BIOS files and games.
 
-- [Set up the card, switch builds and protect saves](EMULATORS.md)
-- [Check a build and review the exact header rules](EMULATORS.md#check-before-installing)
-- [Game and BIOS append formats](EMULATORS.md#appended-data-formats)
-- [Build T13.2 and run the tests](preview/README.md)
-- [How Breeze writes games to NOR](preview/README.md#external-emulator-loader)
-- [Version history and changelog](CHANGELOG.md)
+| Game extension | Required file in `/BREEZE/EMU/` |
+| --- | --- |
+| `.nes` | `pocketnes.gba` |
+| `.gb`, `.gbc` | `jagoombacolor.gba` |
+| `.gg` | `gggba.gba` |
+| `.sms` | `smsgba.gba` |
+| `.lnx` | `lodjurgba.gba` and `lynxboot.img` |
 
-Run `python preview/package.py` from the repository root with the
-[local dependencies](preview/README.md#build-and-run-the-standard-tests)
-installed. Use `build/Breeze-0.13.2-T13.2/ezairkernel.bin` for the FW5 update.
-The older T7 download below still uses embedded emulators.
+For Game Gear and Master System, Breeze tries `s8gba.gba` only when the
+dedicated file is absent. A present but invalid file stops the install.
+See [card layout](EMULATORS.md#card-layout), [file checks](EMULATORS.md#check-before-installing)
+and [troubleshooting](EMULATORS.md#troubleshooting).
 
-## Previous release
+## What changed since stock Air 1.06
 
-**Breeze 0.7 / T7** targets Air FW5. Emulator checks passed. Physical testing is pending.
+Stock Air already installed games from SD to NOR, ran native GBA games,
+included NES and Game Boy emulation, and supported artwork, cheats, reset,
+the clock and Mode B. The following changes cover the full Breeze build
+through T13.3. The [changelog](CHANGELOG.md) tracks when each landed.
 
-[Download T7 prerelease](https://github.com/AmosAnderson/breeze-ezflash/releases/download/v0.7/Breeze-0.7-T7.zip) | [Changes and test plan](release/Breeze-0.7-T7/RELEASE.md) | [Setup and rollback](release/Breeze-0.7-T7/INSTALL.txt) | [T6.2 backup](https://github.com/AmosAnderson/breeze-ezflash/releases/download/v0.6.2/Breeze-0.6.2-T6.2.zip)
+### Interface and browsing
 
-On [GitHub Releases](https://github.com/AmosAnderson/breeze-ezflash/releases), choose the attached Breeze ZIP for your version. The source archives omit the packaged kernel.
+- **English interface.** SD, NOR, Setup and Help share tabs, a clock,
+  button hints and highlighted actions. Help shows the build, firmware
+  and a QR code for the manual. Breeze removes the language picker and
+  FPGA updater, preserves the stock language word and uses English cheats.
+- **Readable filenames.** A Terminus 6x12 font, accented Latin characters
+  and clipping keep long names inside the list. Breeze preserves CP936
+  paths on disk. Choose Original, No extension or Short titles to hide
+  common region and revision tags without renaming files.
+- **Personalization.** Choose Lagoon, Mint or Sunrise for tabs, dialogs
+  and selection highlights. Set key repeat to Relaxed, Normal or Fast.
+  **Select** toggles the artwork panel and Breeze remembers the choice.
+- **Large folders.** Page with the D-pad or choose a part from Start.
+  Each part holds up to 256 folders and 512 files with natural sorting
+  inside the part. File sizes, icons, position counts and messages explain
+  empty folders, read errors and skipped names. The browser supports
+  99-byte names and 255-byte folder paths, with a 96-byte limit for
+  emulated game installs. It hides internal `/BREEZE` and `/SAVER/Breeze`
+  folders.
+- **File actions.** Installed markers let you jump from SD to the matching
+  NOR entry. **L + Start** requests deletion of an SD file. Review the full
+  path before confirming. Unavailable favorite and restore actions are disabled.
 
-For T7 builds, use the instructions in the v0.7 source tree.
-The original vendor instructions below omit the Breeze artwork.
+### Library and startup
 
-![Lagoon, Mint and Sunrise in the T7 preview](preview/Accents-T7.png)
+- **Favorites and history.** Keep eight favorites by SD path or NOR name
+  and revisit the last ten NOR launches. Remove missing favorites from the
+  prompt. Breeze reports when a recently played game is gone.
+- **Startup.** Resume the last selection by default or open the SD root,
+  NOR games, Favorites or Recent games. You choose when to launch a game.
+- **Search.** Search NOR or every part of the current SD folder. Optionally
+  [include subfolders](#find-a-game). Match part of a title without regard
+  to case or extension, jump by initial with **Select**, or leave the query
+  empty. The keyboard accepts 24 letters, digits or spaces. **L** filters
+  by system and **R** filters SD games by installed status. Searches skip
+  hidden, system and dot entries and follow the browser's visibility rules.
+- **Results.** Long names scroll. Inspect a name or path, locate the game,
+  or cancel a scan. Recursive scans count folders and matches, flag skipped
+  entries as **Partial** and cache two batches of 90 paths in memory.
+  No search index is written to the card.
+- **NOR order.** Choose Catalog order, Title A-Z, Recent first, Largest first,
+  Favorites first or Manual order. Moving a game changes its display
+  position while preserving its physical location and Mode B assignment.
 
-## Original EZ-FLASH Air kernel notes
+### Game installation and play
 
-### How to build 
+- **NOR storage.** See installed games out of 64, used and free space
+  within 120 MiB, a map of occupied pages and the largest contiguous gap.
+  Breeze reuses gaps, shows installation progress and enables **Verify
+  writes** by default.
+  Removing a game and transferring FRAM in either direction require
+  confirmation. Formatting requires a second **Select + Start** confirmation.
+- **Native GBA.** Choose **Install clean** or **Install + add-ons**.
+  Reset and cheats work independently. When enabled, **L + R + Start**
+  resets and **L + R + Select** toggles cheats once per press. Breeze
+  prefers a matching `/CHEAT/Game.cht` for `Game.gba` before looking up
+  the game ID in `/CHEAT/GameID2cht.bin` and `/CHEAT/Eng/`. Use **A** to
+  toggle codes and **B** to accept. Reinstall to change installed add-ons.
+- **External emulators.** PocketNES and Jagoomba Color now load from SD
+  during installation. Breeze adds Game Gear, Master System and single-bank
+  Lynx v1 support. The game extension selects the emulator even in mixed
+  folders. Each installed game keeps its own copy until reinstalled.
+- **Companion builds.** Sega B8 offers Normal, Fast and Boost presets
+  and **Save NVRAM**. Boost is the default. Try Normal for glitches.
+  Game Gear EEPROM remains unsupported. LodjurGBA B3
+  supports declared EEPROM types and one compressed state when it fits.
+  See [emulator formats and controls](EMULATORS.md#appended-data-formats)
+  for version-specific save instructions and PocketNES clock support.
+- **Build options.** The full, S8 and B1 profiles have matching setup
+  guides and file checkers. The [desktop preview](preview/README.md)
+  adds simulated libraries, generated artwork and repeatable mGBA tests.
 
-    1.We use devkitARM_r53, you can use the current version or newer.
-    2.Set the following environment variables in system, or modify the value in build.bat, based on your installation path
- 
-        PATH,DEVKITARM,DEVKITPRO,LIBGBA
+## Stability and recovery fixes
 
-    3.Double click on build.bat under winodws. If it goes well, you will get ezairkernel.gba
-    4.Double click on  Link_kernel_image.exe link the ezairkernel.gba and image.bin to ezairkernel.bin, that is the Air kernel upgrade file
+These safeguards include fixes made during Breeze development. In particular,
+the withdrawn **Breeze T1** introduced a NOR directory buffer overrun.
+T2 bounded the read. **Do not flash T1.**
+
+### Saves and card writes
+
+- **Three generations of history.** Only changed saves rotate. The restore
+  picker shows sizes, newest first. Breeze stages a replacement in `New`,
+  reopens and compares it, keeps the live copy in `Previous` and publishes
+  the verified replacement before rotating history.
+- **Interrupted backups.** Failed backups stay pending until retry or
+  explicit discard. Numbered `Interrupted` files preserve interrupted
+  first saves and displaced wrong-size copies. Failed blank-file creation
+  cleans up known partial files. Breeze checks for suspicious blank data
+  and asks before restoring blank, differently sized or unverified saves.
+- **Save identity.** Native saves keep `.sav`. Platform suffixes such as
+  `.gb.esv` and `.gbc.esv` separate emulated systems. Breeze validates
+  pending names, multibyte characters and FAT short-name conflicts. Owner
+  markers and confirmation protect ambiguous T9 imports. Copying a legacy
+  save preserves the original and its history.
+- **Launch checks.** Breeze checks save sizes and reads back both SRAM
+  banks. Failure to record the pending backup stops launch. Manual `.mde`
+  save modes work on fresh cards and undergo length, value, write and
+  close checks.
+- **SD errors.** Read retries reset for each batch. Failed transfers
+  disable SD access and failures updating the second FAT copy are reported.
+
+See [save migration and recovery](EMULATORS.md#save-migration-and-recovery)
+before switching kernels or recovering files after a power interruption.
+
+### NOR integrity and diagnosis
+
+- **Catalog checks.** Listing the FW5 directory avoids bank switches and
+  flash writes. Breeze checks both directory copies, checksums, page
+  alignment, ranges, overlaps and allocation maps. It distinguishes an
+  empty catalog from a read error. [Repair NOR catalog](EMULATORS.md#browsing-and-nor-recovery)
+  checks game headers, uses a valid mirror and leaves unclaimed pages alone.
+- **Allocation.** Breeze reserves paired pages in 256 KiB units, checks
+  source sizes and reads, and pads partial or spare 128 KiB blocks with
+  `0xFF`. It commits the catalog and allocation map after game programming
+  and any enabled verification. Deletion compacts the catalog and clears
+  unused entries. Interrupted erases can be retried.
+- **Flash writes.** Critical operations mask interrupts. Bounded waits
+  detect timeouts and write-buffer aborts. Breeze checks the last programmed
+  word again, verifies metadata and stops on failure. Optional block
+  readback compares game data with the source.
+- **Failure reports.** Installation progress stays visible. Reports identify
+  the operation, affected area, address and expected and observed values
+  where available. Native GBA SD read failures show the file block offset.
+  Failed installs retain the SD selection.
+- **Mode B.** Only the game at the first physical NOR page can transfer
+  FRAM. Settings edits preserve Mode B and catalog repair can synchronize
+  stale settings. Canceling format leaves the directory intact.
+
+### Game loading, menus and preferences
+
+- **GBA patches.** Breeze plans placement before changing the entry point,
+  checks the final page, bounds writes to each page and handles IRQ sites
+  across blocks. It validates patch locations against the game, preserves
+  startup stack values and enforces the 32 MiB image and 8 KiB handler
+  limits. Installation handles fragmented files and checks for NES markers
+  on earlier pages. Use **Install clean** if add-ons cannot fit safely.
+- **Reset and cheats.** Reset clears the BIOS boot selector. Breeze samples
+  **L** at launch, clears selections between games, reads LF and CRLF cheat
+  files and bounds groups, lines, addresses and selected writes. Malformed,
+  empty or oversized selections are rejected before installation.
+- **Emulator loading.** The [file checker](EMULATORS.md#check-before-installing)
+  and loader check size, alignment, boot fields, entry branch, header
+  checksum and game code. The loader checks Lynx BIOS and cartridge data,
+  handles records across block boundaries and limits the combined image
+  to 32 MiB. Only recognized legacy PocketNES builds receive the RTC patch.
+- **Artwork.** Top-down and bottom-up 120x80 16-bit BMPs in `/IMGS` retain
+  Air colors. Breeze checks headers and four-byte game IDs, handles mixed
+  case and dots, and falls back on missing or truncated art. A separate
+  buffer protects the install ID. Idle redraws no longer cover the image.
+- **Selection accuracy.** Missing paths cannot silently open a namesake at
+  the SD root. NOR search tracks physical slots for duplicate names.
+  Manual order uses a second name identifier and ROM page to resolve ties.
+- **Settings and clock.** Breeze alternates checksummed `/BREEZE/A.DAT`
+  and `/BREEZE/B.DAT`, verifies writes and rolls back rejected edits in
+  memory. It reads older T12 and T13 preferences. Calendar handling checks
+  month lengths, leap years and year rollover and calculates the weekday.
+
+### Test coverage and limits
+
+Desktop tests cover menus, accents, artwork, search and paging, simulated
+FAT16 saves, NOR allocation and failure cases, cheats, add-ons and emulator
+loading across the three profiles. Physical FW5 timing, deep exFAT traversal
+and power-loss recovery still need cartridge testing. Keep independent
+backups. Header checks alone cannot establish game compatibility.
+
+## Builds and downloads
+
+Build T13.3 with `python preview/package.py` after setting up the
+[Windows toolchain](preview/README.md#build-and-run-the-standard-tests).
+The full installer is `build/Breeze-0.13.3-T13.3/ezairkernel.bin`.
+Only the packaged `.bin` is a cartridge update. The `.gba` preview runs in mGBA.
+
+[GitHub Releases](https://github.com/AmosAnderson/breeze-ezflash/releases)
+lists published versions. The [T13.1 prerelease](https://github.com/AmosAnderson/breeze-ezflash/releases/tag/v0.13.1)
+uses the combined Sega emulator and searches one folder at a time.
+Check the release tag before downloading. GitHub source archives omit
+the installer. Older releases have their own setup instructions.
+
+Breeze is based on the [EZ-FLASH Air 1.06 kernel](https://github.com/ezflash-team/ezairkernel/commit/ceab997cce40f87d99e03dd807818520c577b00a).
+See [LICENSE](LICENSE) and the [Terminus font license](Terminus-OFL.txt).
