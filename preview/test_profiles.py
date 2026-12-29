@@ -4,9 +4,9 @@ from pathlib import Path
 import runpy
 
 for folder, label, profile in [
-        ("Breeze-0.11-T11", "Breeze 0.11 / T11", "full"),
-        ("Breeze-T11-S8", "Breeze T11 / S8", "s8"),
-        ("Breeze-T11-B1", "Breeze T11 / B1", "b1")]:
+        ("Breeze-0.13.1-T13.1", "Breeze 0.13.1 / T13.1", "full"),
+        ("Breeze-T13.1-S8", "Breeze T13.1 / S8", "s8"),
+        ("Breeze-T13.1-B1", "Breeze T13.1 / B1", "b1")]:
     dest = Path("build") / folder
     kernel = (dest / "ezairkernel.bin").read_bytes()
     assert sha256(kernel).hexdigest() == (dest / "SHA256.txt").read_text().split()[0]

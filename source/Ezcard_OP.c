@@ -290,25 +290,66 @@ void IWRAM_CODE Bank_Switching(u8 bank)
 // --------------------------------------------------------------------
 // Runs with IRQs off and possibly a different ROM bank mapped.
 // A loop budget also works when VBlank and the system clock are stopped.
-int IWRAM_CODE FlashReady(vu16 *word,u16 expected)
+NorFailure norFailure;
+
+#ifdef BREEZE_NOR_TEST
+extern u16 testFlashRead(vu16 *word);
+#define FLASH_READ(p) testFlashRead(p)
+#define POLL_LIMIT 32u
+#else
+#define FLASH_READ(p) (*(p))
+// Keep the former budget of two reads per 0x400000 iterations.
+#define POLL_LIMIT 0x800000u
+#endif
+
+int IWRAM_CODE FlashReady(vu16 *word,u16 expected,NorOperation op,u32 offset)
 {
-    for(u32 left=0x400000;left;--left) {
-        u16 a=*word,b=*word;
-        if(a==b) return b==expected;
-        if(b&0x20) { // DQ5 can race completion. Recheck DQ6.
-            a=*word;
-            b=*word;
-            if(!((a^b)&0x40)) return b==expected;
-            return 0;
+    // S29WS512P, section 7.7.9, Fig. 7.6. Only the last loaded word
+    // supplies DQ7 during buffered writes. DQ6 may not toggle when the
+    // bus does not relatch an address. Equal busy reads are not data.
+    const u16 errorBits = op==NOR_BUFFER ? 0x22 : 0x20;
+    u16 sample=0;
+    NorReason reason=NOR_TIMEOUT;
+    for(u32 left=POLL_LIMIT;left;--left) {
+        sample=FLASH_READ(word);
+        if(((sample^expected)&0x80) && !(sample&errorBits)) continue;
+
+        // DQ7 can change before the other data bits. DQ5 (timing limit)
+        // and DQ1 (buffer abort) also need confirmation across completion.
+        u16 a=FLASH_READ(word);
+        u16 b=FLASH_READ(word);
+        if(a==expected && b==expected) return 1;
+        if(a!=b) {
+            a=FLASH_READ(word);
+            b=FLASH_READ(word);
+            if(a==expected && b==expected) return 1;
         }
+        if((b^expected)&0x80) {
+            if(op==NOR_BUFFER && (b&2)) reason=NOR_ABORT;
+            else if((b&0x20) && ((a^b)&0x40)) reason=NOR_LIMIT;
+            // Without a confirmed error or valid DQ7, even repeated
+            // identical status samples can still mean busy.
+            else continue;
+        } else reason=NOR_MISMATCH;
+        sample=b;
+        break;
     }
+    norFailure.operation=op;
+    norFailure.reason=reason;
+    norFailure.offset=offset;
+    norFailure.expected=expected;
+    norFailure.observed=sample;
     return 0;
 }
 
 int IWRAM_CODE Save_info_2_NOR(u32 info_offset, u16 *info_buffer,u32 buffersize)
 {
-    if(!buffersize || buffersize>0x20000 || (buffersize&1) ||
-       Read_S98NOR_ID()!=NOR_ID) return 0;
+    if(!buffersize || buffersize>0x20000 || (buffersize&1)) return 0;
+    u16 id=Read_S98NOR_ID();
+    if(id!=NOR_ID) {
+        norFailure=(NorFailure){NOR_ID_CHECK,NOR_MISMATCH,info_offset,NOR_ID,id};
+        return 0;
+    }
     int ok=0;
     vu16 *dest=(vu16*)(FlashBase_S98+info_offset);
 	u16 savedIME = REG_IME;
@@ -327,7 +368,7 @@ int IWRAM_CODE Save_info_2_NOR(u32 info_offset, u16 *info_buffer,u32 buffersize)
 	*((vu16 *)(FlashBase_S98+0x555*2)) = 0xAA ;
 	*((vu16 *)(FlashBase_S98+0x2AA*2)) = 0x55 ;	
 	*((vu16 *)(FlashBase_S98+offset)) = 0x30 ;//erase
-    if(!FlashReady(dest,0xffff)) goto done;
+    if(!FlashReady(dest,0xffff,NOR_ERASE,offset)) goto done;
 	//erase finish
 
 	// Publish a pending marker only after the complete name and size.
@@ -340,12 +381,17 @@ int IWRAM_CODE Save_info_2_NOR(u32 info_offset, u16 *info_buffer,u32 buffersize)
 		*((vu16 *)(FlashBase_S98+0x2AA*2)) = 0x55 ;
 		*((vu16 *)(FlashBase_S98+0x555*2)) = 0xA0 ;
 		*((vu16 *)(FlashBase_S98+offset+loopwrite*2)) = buf[loopwrite];
-        if(!FlashReady(dest+loopwrite,buf[loopwrite])) goto done;
+        if(!FlashReady(dest+loopwrite,buf[loopwrite],NOR_WORD,offset+2*loopwrite)) goto done;
 	}			
 
     *((vu16 *)FlashBase_S98)=0xf0;
-    for(u32 i=0;i<buffersize/2;i++)
-        if(dest[i]!=buf[i]) goto done;
+    for(u32 i=0;i<buffersize/2;i++) {
+        u16 actual=dest[i];
+        if(actual!=buf[i]) {
+            norFailure=(NorFailure){NOR_VERIFY,NOR_MISMATCH,offset+2*i,buf[i],actual};
+            goto done;
+        }
+    }
     ok=1;
 done:
     *((vu16 *)FlashBase_S98)=0xf0;

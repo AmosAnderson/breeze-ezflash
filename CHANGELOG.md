@@ -8,7 +8,39 @@ the vendor's FW5 migration.
 Dates follow the first recorded build or source commit. Each comparison
 links to the full changes, including tools, tests and packaging.
 
-## Breeze 0.11 / T11 (local test build)
+## Breeze 0.13.1 / T13.1 (prerelease, hardware check pending)
+
+- Locate NOR hits by physical slot. Check the original SD directory when
+  reopening a search result, including after a directory failure.
+- Revert failed preference edits in memory. Read both older layouts and
+  record a secondary name identifier and ROM page for new manual orders.
+- Scroll long results and show the complete name with Select. Allow B to
+  cancel scans, display progress and cache two batches with directory
+  positions for faster paging.
+- Exercise duplicate names, folder failure, write rejection, forced order
+  identifier ties, a writable FAT fixture and 1,550-result paging in mGBA.
+
+## Breeze 0.13 / T13 (local test build, hardware check pending)
+
+- Search the current SD folder across all parts or search NOR. Filter by
+  system, installed status on SD, partial title or first letter or digit.
+- Sort the NOR view by catalog, title, recent play, size, favorites or
+  saved manual order. Moving a row leaves the physical Mode B slot intact.
+- Choose a startup screen. Keep the last selection as the default.
+- Read T12 preferences and save new settings in versioned records.
+
+## Breeze 0.12 / T12 (local test build, hardware check pending)
+
+- Poll the last programmed word for completion and confirm the full word
+  on fresh reads. Keep a finite wait, check for write-buffer aborts and
+  retain full block verification and catalog readback.
+- Keep install progress visible on failure. Report the affected area,
+  operation, NOR byte offset and expected and observed values. Distinguish
+  a failed native game block read from a cartridge write failure.
+- Add scripted flash status transitions and a check for a wrong final word
+  when reusing an allocation. The physical cartridge still needs testing.
+
+## Breeze 0.11 / T11
 
 - Publish verified saves before rotating backups. Keep interrupted files,
   protect FAT aliases, confirm ambiguous legacy ownership, verify SRAM

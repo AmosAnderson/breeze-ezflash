@@ -95,12 +95,12 @@ def test(name, entries, expected, badmap=False, erased=False, cut=None, repair=0
     if badmap: rom[fat]^=255
     buf=(c_char*len(rom)).from_buffer(rom)
     assert dll.retro_load_game(byref(Info(b'test.gba',addressof(buf),len(rom),None)))
-    assert dll.retro_get_memory_size(3)>=0x15048
+    assert dll.retro_get_memory_size(3)>=0x1504c
     result=dll.retro_get_memory_data(3)+0x15000
     for _ in range(2048 if not entries else 180):
         dll.retro_run()
         if c_uint.from_address(result).value==0x54455354: break
-    actual=struct.unpack('<18I',string_at(result,72))
+    actual=struct.unpack('<19I',string_at(result,76))
     assert actual[0]==0x54455354 and actual[1:4]==expected,(name,actual)
     assert actual[9:11]==(bool(repair and not fail_at),repair),(name,actual)
     assert not actual[11], f'Commit test failed at line {actual[11]}'
@@ -110,6 +110,7 @@ def test(name, entries, expected, badmap=False, erased=False, cut=None, repair=0
     if missing: assert actual[15]==zlib.crc32(goodmap)
     assert not actual[16], f'Allocator test failed at line {actual[16]}'
     assert not actual[17], f'Native install / format failed at line {actual[17]}'
+    assert not actual[18], f'Flash polling failed at line {actual[18]}'
     assert actual[5:7]==(1,0)
     assert actual[7]==0, f'Patch check failed at nor_test.c line {actual[7]}'
     assert actual[8] == bool(expected[0] and any(e[1] == 64 for e in entries))

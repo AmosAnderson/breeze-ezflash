@@ -1,8 +1,10 @@
-# External emulators on Breeze 0.11 / T11
+# External emulators on Breeze 0.13.1 / T13.1
+
+T13.1 is a prerelease for Air FW5. Hardware testing is pending.
 
 **Supported systems** include native GBA, NES, Game Boy, Game Boy Color, Game Gear, Master System, Atari Lynx.
-Check the Help screen for **Breeze 0.11 / T11**. The supplied checker uses
-the same kernel profile. T11 accepts compatible builds without per-build
+Check the Help screen for **Breeze 0.13.1 / T13.1**. The supplied checker uses
+the same kernel profile. T13.1 accepts compatible builds without per-build
 approval. Earlier T8 kernels still check specific binaries.
 
 Breeze reads the emulator during **installation from SD** and writes it
@@ -33,7 +35,7 @@ the extension. Use unique filenames across folders.
 
 **Finish pending backups in the old kernel before upgrading or downgrading.**
 Copy the entire `/SAVER/` folder to a computer first, including `Breeze`.
-If T11 finds pending emulator data without a known owner, check the target
+If T13.1 finds pending emulator data without a known owner, check the target
 name before approving a backup. Keep the card inserted and power stable
 while a file is being written. Recovery cannot guarantee an intact FAT
 filesystem after power loss.
@@ -96,14 +98,14 @@ patch sites or reserve space for the add-on.
 
 ## Installing and updating
 
-1. Use an EZ-FLASH Air already on **FW5**. T11 does not update the FPGA.
+1. Use an EZ-FLASH Air already on **FW5**. T13.1 does not update the FPGA.
    Finish any pending save backup on your current kernel. Back up the
    card, especially `SAVER`, and keep a working kernel on your computer.
 2. For a kernel upgrade, copy `ezairkernel.bin` to the microSD root.
-   The local package is `build/Breeze-0.11-T11/`. With power off,
+   The local package is `build/Breeze-0.13.1-T13.1/`. With power off,
    insert the card in Mode A. Hold **R** during power-on, confirm with
    **A**, keep power stable and follow the completion prompt. Check Help
-   for **Breeze 0.11 / T11** and **FW5**. Skip this step for later emulator swaps.
+   for **Breeze 0.13.1 / T13.1** and **FW5**. Skip this step for later emulator swaps.
 3. Put a trusted, standalone GBA cartridge build at the path above.
    Do not use ZIPs, multiboot builds, or compilations with games or BIOS
    data already appended. Keep **Verify writes** enabled in Breeze settings.
@@ -159,7 +161,7 @@ loader, clock, mapper and save routines work. A damaged or incompatible
 build can still boot to a black screen, crash or corrupt saves. NOR
 verification compares written data with the requested bytes.
 
-### What T11 checks
+### What T13.1 checks
 
 All numeric offsets below are hexadecimal unless a byte count is given.
 
@@ -262,6 +264,39 @@ and machine. Loading a snapshot restores its in-memory EEPROM. Choose
 **Save EEPROM** to keep that version or **Load EEPROM** to return to the
 separate battery save.
 
+## T13.1 library controls
+
+Press **Start** on SD or NOR and choose **Search / filter / A-Z**.
+
+- Use the D-pad and **A** to type up to 24 letters, digits or spaces.
+  **L** cycles systems. On SD, **R** cycles All, Installed and Uninstalled.
+  Installed status uses the same filename comparison as the SD browser.
+- Press **Start** for a partial title search, or leave the text empty for
+  all matches. **Select** uses just the highlighted letter or digit as the
+  first character. Both searches respect the filters.
+- SD search scans every part of the current folder in directory order.
+  It skips subfolders, hidden files, unsupported extensions and names over
+  99 bytes. NOR results follow the current display order. Left and Right
+  page through results. **B** cancels a scan or returns to editing.
+  Long results scroll. Press **Select** for the full filename and **B**
+  to return. **A** locates the exact NOR slot or the original SD path in
+  the browser. Each tab remembers its query until reset.
+- On NOR, highlight a game and open **Start > NOR order / move**. Choose a
+  sort or **Move selected game** and pick the desired final row. A move
+  saves the displayed order as Manual. New titles follow the saved rows.
+  Favorites first uses NOR favorites. Sorting leaves the physical games,
+  saves and Mode B boot slot in place.
+- In **Start > Breeze settings > Startup**, press **A** to cycle Last
+  selection (default), SD root, NOR games, Favorites and Recent games.
+  Exit with **B** or Save and return. Startup never launches a game.
+
+T13.1 reads T12 and T13 settings. Older builds cannot read new preferences.
+If T13 had two games with the same order identifier, their original relative
+order is unavailable. Move a game once to save the new, more precise order.
+A failed settings write restores the previous choices in memory.
+For rollback, back up both existing preference files in /BREEZE (A.DAT
+and B.DAT) along with your SAVER directory before upgrading.
+
 ## Troubleshooting
 
 | Message or symptom | What to do |
@@ -276,12 +311,22 @@ separate battery save.
 | **Image too large** | The game, executable and any records or BIOS must fit together in 32 MiB. |
 | **Already installed** | Play the existing entry or use a unique game name for testing. |
 | NOR storage screen | Check **Largest gap** and the 64-entry limit. Free SD space is separate. |
-| **Verify failed** or **NOR or SD error** | Check media, file readability and filename. Keep verification enabled, back up the card and investigate repeated errors. |
+| **SD read failed** | Check the game file on the microSD. The offset marks the start of the failed native GBA file block. A short read means fewer bytes arrived than requested. |
+| **Game erase failed**, **Game program failed** or **Game verify failed** | Leave verification enabled. Photograph the report and progress before pressing B. Record whether the same NOR address recurs. Avoid formatting the cartridge. |
+| **Mirror**, **Settings** or **Directory** failure | The catalog update may be incomplete. Check the NOR tab for recovery instructions before attempting another install. Preserve your saves and avoid formatting. |
+| **NOR write/verify failed** or **NOR or SD error** | Check media, file readability and filename. Keep verification enabled, back up the card and investigate repeated errors. |
 | Black screen or wrong game | Check the append format and emulator source. Try a known working build under a new game name. Header checks can pass a multiboot image, an already populated cart, or a build with a damaged body. |
+
+During installation, a NOR offset is an absolute byte address on the
+cartridge. A program failure identifies the last word of a 64-byte write
+buffer or a single metadata word. A verify failure gives the first
+mismatched 16-bit word. On a timeout, timing limit or buffer abort, the
+read value can be a status sample. A failure at one address alone does
+not establish that the sector is damaged.
 
 ## Reference files
 
-These SHA-256 values identify specific examples. Other builds can pass T11.
+These SHA-256 values identify specific examples. Other builds can pass T13.1.
 
 | Example | SHA-256 |
 | --- | --- |

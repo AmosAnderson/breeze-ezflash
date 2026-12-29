@@ -71,7 +71,7 @@ int IWRAM_CODE Block_Erase(u32 blockAdd)
 			*((vu16 *)(FlashBase_S98+0x555*2)) = 0xAA ;
 			*((vu16 *)(FlashBase_S98+0x2AA*2)) = 0x55 ;
 			*((vu16 *)(FlashBase_S98+Address+loop)) = 0x30 ;
-            if(!FlashReady((vu16*)(FlashBase_S98+Address+loop),0xffff)) { ok=0; break; }
+            if(!FlashReady((vu16*)(FlashBase_S98+Address+loop),0xffff,NOR_ERASE,blockAdd+loop)) { ok=0; break; }
 		}
 	}
 	else
@@ -84,7 +84,7 @@ int IWRAM_CODE Block_Erase(u32 blockAdd)
 		*((vu16 *)(FlashBase_S98+0x555*2)) = 0xAA ;
 		*((vu16 *)(FlashBase_S98+0x2AA*2)) = 0x55 ;
 		*((vu16 *)(FlashBase_S98+loop)) = 0x30 ;
-        ok=FlashReady((vu16*)(FlashBase_S98+loop),0xffff);
+        ok=FlashReady((vu16*)(FlashBase_S98+loop),0xffff,NOR_ERASE,blockAdd);
 	}
     if(!ok) *((vu16*)FlashBase_S98)=0xf0;
 	SetRompage_MODE(gl_currentpage,SYSTEM_MODE_OS);
@@ -151,6 +151,7 @@ int IWRAM_CODE WriteFlash_with64word(u32 address,u8 *buffer,u32 size)
 	vu16* buf = (vu16*)buffer ;
 	u32 i;
 
+    u32 start=address;
 	Chip_Reset();
 	page=gl_currentpage;
 	while(address>=0x800000)
@@ -175,7 +176,9 @@ int IWRAM_CODE WriteFlash_with64word(u32 address,u8 *buffer,u32 size)
 		//Set_NOR_status(0);
 		*((vu16 *)(FlashBase_S98+address+loopwrite*64)) = 0x29;
         // Buffered programming reports status at the last loaded word.
-        if(!FlashReady((vu16*)(FlashBase_S98+address+loopwrite*64+62),buf[loopwrite*32+31])) {
+        u32 last=loopwrite*64+62;
+        if(!FlashReady((vu16*)(FlashBase_S98+address+last),buf[loopwrite*32+31],
+                       NOR_BUFFER,start+last)) {
             ok=0;
             *((vu16*)(FlashBase_S98+0x555*2))=0xaa;
             *((vu16*)(FlashBase_S98+0x2aa*2))=0x55;
@@ -423,6 +426,7 @@ u32 IWRAM_CODE Loadfile2NOR(TCHAR *filename, u32 NORaddress,u16 have_patch,u8 SA
 	//u16 readdata;
 	u32 writeSize;
 	
+    norFailure.operation=NOR_NONE;
 	u16 norid = Read_S98NOR_ID();
 	if(norid == NOR_ID)//S98
 	{
@@ -489,9 +493,13 @@ u32 IWRAM_CODE Loadfile2NOR(TCHAR *filename, u32 NORaddress,u16 have_patch,u8 SA
             bzWriteProgress(blocknum,writeSize);
             UINT want = blocknum < filesize ? filesize - blocknum : 0;
             if (want > 0x20000) want = 0x20000;
-            if (want && (f_read(&gfile, pReadCache, want, &ret) != FR_OK || ret != want)) {
-                f_close(&gfile);
-                return 1;
+            if (want) {
+                res=f_read(&gfile,pReadCache,want,&ret);
+                if(res!=FR_OK || ret!=want) {
+                    norFailure=(NorFailure){NOR_SD_READ,NOR_MISMATCH,blocknum,0,res};
+                    f_close(&gfile);
+                    return 1;
+                }
             }
             if (want < 0x20000) memset(pReadCache + want, 0xff, 0x20000 - want);
 			
@@ -530,10 +538,8 @@ u32 IWRAM_CODE Loadfile2NOR(TCHAR *filename, u32 NORaddress,u16 have_patch,u8 SA
 	}		
 	else
 	{
-		#ifdef DEBUG
-			//DEBUG_printf("Bad NOR ID");
-		#endif
-		return 1;
+        norFailure=(NorFailure){NOR_ID_CHECK,NOR_MISMATCH,0,NOR_ID,norid};
+        return 1;
 	}
 }
 //-----------------------------------------------------------
@@ -547,7 +553,13 @@ int IWRAM_CODE bzCompareBlock(u32 address,const u8 *buffer)
     const volatile u16 *rom=(const volatile u16 *)(FlashBase_S98+(address&0x7fffff));
     const u16 *expected=(const u16 *)buffer;
     u32 i=0;
-    while(i<0x10000 && rom[i]==expected[i]) ++i;
+    for(;i<0x10000;i++) {
+        u16 actual=rom[i];
+        if(actual!=expected[i]) {
+            norFailure=(NorFailure){NOR_VERIFY,NOR_MISMATCH,address+2*i,expected[i],actual};
+            break;
+        }
+    }
     SetRompage_MODE(gl_currentpage,SYSTEM_MODE_OS);
     REG_IME=ime;
     return i==0x10000;

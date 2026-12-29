@@ -15,6 +15,63 @@ extern u8 NOR_FAT_buffer[NOR_FAT_SIZE];
 extern void Show_ICON_filename_NOR(u32 offset, u32 selected);
 extern void Show_free_space(void);
 
+// Drive the production status loop with scripted halfwords. No commands
+// reach the cartridge. Once the trace runs out, repeat the final value.
+static const u16 *samples;
+static unsigned remaining,polls;
+static vu16 fakeWord;
+u16 testFlashRead(vu16 *word) {
+    polls++;
+    if(word!=&fakeWord) return 0;
+    u16 value=*samples;
+    if(remaining>1) { samples++; remaining--; }
+    return value;
+}
+
+static int pollCase(NorOperation op,u16 expected,int success,NorReason reason,
+                    const u16 *trace,unsigned length) {
+    norFailure.operation=NOR_NONE;
+    samples=trace;
+    remaining=length;
+    polls=0;
+    int ok=FlashReady(&fakeWord,expected,op,0x410003e);
+    if(ok!=success || polls<length || polls>40) return 0;
+    if(ok) return norFailure.operation==NOR_NONE;
+    return norFailure.operation==op && norFailure.offset==0x410003e &&
+           norFailure.expected==expected && norFailure.observed==trace[length-1] &&
+           norFailure.reason==reason;
+}
+
+static u32 flashTest(void) {
+    // Repeated busy reads are possible. DQ7 may change before all bits
+    // settle. Neither case should turn into an early write failure.
+    const u16 busy[]={0,0,0x40,0x80,0xffff,0xffff};
+    const u16 race[]={0,0x60,0x20,0xffff,0xffff,0xffff};
+    const u16 held[]={0x20,0x20,0x20,0xffff,0xffff,0xffff};
+    const u16 buffer[]={0x80,0xc0,0,0x1234,0x1234};
+    const u16 word[]={0x02,0x02,0x02,0xabff,0xabff,0xabff};
+    const u16 limit[]={0x20,0x60,0x20,0x60,0x20};
+    const u16 abort[]={2,0x42,2,0x42,2};
+    const u16 wrong[]={0xffff,0xfffe,0xfffe};
+    const u16 stuck[]={0};
+    const u16 stable[]={0x5a5a,0x5a5a,0x5a5a};
+    #define CHECK_TRACE(op,data,ok,why,seq) \
+        if(!pollCase(op,data,ok,why,seq,sizeof(seq)/sizeof(u16))) return __LINE__
+    CHECK_TRACE(NOR_WORD,0,0,NOR_MISMATCH,stable);
+    CHECK_TRACE(NOR_WORD,0x5a5a,1,0,stable);
+    CHECK_TRACE(NOR_ERASE,0xffff,1,0,busy);
+    CHECK_TRACE(NOR_ERASE,0xffff,1,0,race);
+    CHECK_TRACE(NOR_ERASE,0xffff,1,0,held);
+    CHECK_TRACE(NOR_BUFFER,0x1234,1,0,buffer);
+    CHECK_TRACE(NOR_WORD,0xabff,1,0,word);
+    CHECK_TRACE(NOR_ERASE,0xffff,0,NOR_LIMIT,limit);
+    CHECK_TRACE(NOR_BUFFER,0xffff,0,NOR_ABORT,abort);
+    CHECK_TRACE(NOR_BUFFER,0xffff,0,NOR_MISMATCH,wrong);
+    CHECK_TRACE(NOR_ERASE,0xffff,0,NOR_TIMEOUT,stuck);
+    #undef CHECK_TRACE
+    return 0;
+}
+
 // The ROM test supplies immutable flash snapshots and records any repair
 // writes in RAM. Failures must stop before touching the next sector.
 static unsigned writes,mode,failAt,badWrite;
@@ -121,6 +178,10 @@ static u32 nativeTest(void) {
         u32 code=Loadfile2NOR("GAME.GBA",0,0,0);
         if(code!=(fail?4:0) || writes!=(fail?0:13) || badWrite) return __LINE__;
         if(erased!=2 || programmed!=1 || pNorFS[0].filesize!=0x40000) return __LINE__;
+        if(!i && stuck) {
+            if(norFailure.operation!=NOR_VERIFY || norFailure.offset!=First_game_address+0x3fffe ||
+               norFailure.expected!=0xffff || norFailure.observed!=0x7fff) return __LINE__;
+        } else if(norFailure.operation!=NOR_NONE) return __LINE__;
     }
     if(stuck) return 0;
     // Interrupt the first and last erase. The catalog must already be
@@ -152,8 +213,6 @@ static u32 nativeTest(void) {
 
 static u32 commitTest(void) {
     testing=1;mode=0xffff;
-    u16 word=0x5a5a;
-    if(FlashReady(&word,0) || !FlashReady(&word,0x5a5a))return __LINE__;
     memset(pNorFS,0,sizeof pNorFS);
     pNorFS[4].rompage=64;
     pNorFS[4].savemode=0x31;
@@ -280,6 +339,7 @@ int __wrap_main(void)
     result[16]=allocatorTest();
     result[11]=commitTest();
     result[17]=valid && !result[2] ? nativeTest() : 0;
+    result[18]=flashTest();
     result[0] = 0x54455354;
     for (;;) {}
 }

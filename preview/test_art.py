@@ -42,7 +42,7 @@ def directory_entry(name, cluster, size=0, directory=False):
     return entry
 
 
-def card(code, bmp, short_rom=False, saved_theme=None, entries=None, last=b"", favorites=()):
+def card(code, bmp, short_rom=False, saved_theme=None, entries=None, last=b"", favorites=(), library=None):
     disk = bytearray(8192 * 512)
     disk[:11] = b'\xeb\x3c\x90MSDOS5.0'
     struct.pack_into('<HBHBHHBHHHII', disk, 11, 512, 1, 1, 1, 128, 8192, 248, 32, 32, 64, 0, 0)
@@ -71,13 +71,20 @@ def card(code, bmp, short_rom=False, saved_theme=None, entries=None, last=b"", f
             if char != '.':
                 images = add(char, images, True)
     root = games + add('IMGS', images, True)
-    if saved_theme is not None:
+    if isinstance(library,bytes):
+        root += add('BREEZE', add('B.DAT',library), True)
+    elif saved_theme is not None:
         # The T6 preferences include padding before the checksum.
         pref = bytearray(4256)
         struct.pack_into('<II5B', pref, 0, 0x365a5242, 2, 1, 1, saved_theme, 1, 1)
         for i,key in enumerate((last,*favorites)):
             start = 13+360*i
             pref[start:start+len(key)] = key
+        if library is not None:
+            startup, sort, order = library
+            struct.pack_into('<I',pref,0,0x375a5242)
+            pref += struct.pack('<64I4B', *[zlib.crc32(name) for name in order],
+                                *([0]*(64-len(order))),startup,sort,len(order),0)
         pref += struct.pack('<I', zlib.crc32(pref))
         root += add('BREEZE', add('A.DAT', pref), True)
     disk[33*512:33*512+len(root)] = root
@@ -182,10 +189,14 @@ def verify_text(s, x, y):
                 assert (vram[idx] == ink) == bool(bits & (128>>col)), (s,j,row,col)
 
 
-def browser(entries, last=b'', favorites=()):
+def browser(entries, last=b'', favorites=(), library=None, cart=False):
     rom = bytearray(base.ljust(0x1800000, b'\0'))
     rom[0x200000:0x600000] = card('TEST', None, saved_theme=0, entries=entries,
-                                 last=last, favorites=favorites)
+                                 last=last, favorites=favorites, library=library)
+    if cart: rom[0xffff0:0xffff4] = b"CART" if cart is True else cart
+    if cart==b'GONE':
+        pos=0x200000+33*512+96
+        rom[pos:pos+32]=directory_entry("ABC.GBA",0)
     mgba.load(rom)
     mgba.run(175)
 
@@ -201,6 +212,27 @@ def check_browser():
     mgba.run(120)
     verify_text('1/512  Part 1/2',7,146)
     verify_text('Z0000000',24,24)
+    for key in [3,4,4,4,8,2]:  # Search > A initial on part two
+        press(key)
+    mgba.run(140)
+    verify_text('SD MATCHES   1 / 1',9,5)
+    verify_text('A.GB',10,22)
+    press(8)
+    mgba.run(220)
+    verify_text('1/1  Part 2/2',7,146)
+    for key in [3,4,4,4,8,3]:
+        press(key)
+    mgba.run(140)
+    verify_text('SD MATCHES   1 / 513',9,5)
+    press(4)
+    mgba.run(140)
+    verify_text('SD MATCHES   513 / 513',9,5)
+    verify_text('A.GB',10,22)
+    press(0)
+    press(0)
+    press(6)
+    mgba.run(140)
+    verify_text('512/512  Part 1/2',7,146)
     for key in (3,4,8,8):  # Start > last item > Next part
         press(key)
     mgba.run(100)
@@ -256,4 +288,155 @@ def check_browser():
 
 
 check_browser()
+
+def keys(*sequence):
+    for key in sequence:
+        mgba.press(key)
+
+entries = (directory_entry("ABC.GBA",0) + directory_entry("BA.GB",0) +
+           directory_entry("ZZ.NES",0) + directory_entry("ZZ.GBA",0))
+browser(entries,b'/GAMES/BA.GB',library=(1,0,[]))
+verify_text("GAMES",24,24)
+keys(8,3,4,4,8,8,3) # A substring
+verify_text("SD MATCHES   1 / 2",9,5)
+keys(0,10,3) # GBA only
+verify_text("SD MATCHES   1 / 1",9,5)
+verify_text("ABC.GBA",10,22)
+keys(0,11,3)
+verify_text("No games found",17,55)
+keys(0,11,3)
+verify_text("ABC.GBA",10,22)
+mgba.dll.retro_unload_game()
+browser(entries,favorites=(b'/GAMES/BA.GB',),library=(3,0,[]))
+verify_text("FAVORITES",20,14)
+keys(8)
+verify_text("BA",24,39)
+mgba.dll.retro_unload_game()
+browser(entries,library=(4,0,[]))
+verify_text("No recent launches",17,55)
+mgba.dll.retro_unload_game()
+for mode,order,expected in [
+        (5,[b'ABC.GBA',b'GONE.GBA',b'BA.GB'],['ABC','BA','ZZ']),
+        (3,[],['BA','ABC','ZZ']),
+        (4,[],['ABC','ZZ','BA']),
+        (0,[],['ZZ','ABC','BA'])]:
+    browser(entries,favorites=(b'#ABC.GBA',),library=(2,mode,order),cart=True)
+    for row,name in enumerate(expected):
+        verify_text(name,24,24+15*row)
+    mgba.dll.retro_unload_game()
+print('Saved manual, size, favorites and catalog order at NOR startup OK')
+print('Search across parts, keyboard, system and install filters, startup preferences OK')
+
+def selected(row):
+    vram=memoryview(mgba.screen()).cast('H')
+    assert vram[(24+15*row)*240+7] == 12+29*32+27*1024, row
+
+browser(entries,library=(2,0,[]),cart=b'DUPE')
+keys(3,4,4,4,8,3,5,8)
+verify_text('zz',24,39)
+selected(1)
+mgba.dll.retro_unload_game()
+print('Case-equivalent NOR hits retain the physical slot')
+
+browser(entries,cart=b'GONE')
+keys(8,3,4,4,8,3,8)
+verify_text('File no longer found',17,55)
+keys(0)
+verify_text('ABC',24,22)
+mgba.dll.retro_unload_game()
+print('Missing directory cannot redirect a search to a root namesake')
+
+browser(entries,library=(2,0,[]),cart=True)
+for action in [(5,8),(4,8,5,8)]:
+    keys(3,4,4,8,*action)
+    verify_text('Preferences not saved',17,55)
+    keys(0)
+    verify_text('ZZ',24,24)
+    selected(0)
+keys(3,5,5,5,5,5,8,5,5,8,5,5,5,8,0)
+verify_text('Preferences not saved',17,55)
+keys(0,3,5,5,5,5,5,8)
+verify_text('Accent            Lagoon',20,60)
+verify_text('Startup           NOR games',20,102)
+mgba.dll.retro_unload_game()
+print('Read-only sort, manual move, accent and startup changes roll back')
+
+browser(entries,library=(2,0,[]),cart=b'WRIT')
+keys(3,4,4,8,4,8,5,8)
+mgba.run(50)
+verify_text('ABC',24,24)
+verify_text('ZZ',24,39)
+selected(1)
+# store() read the new file back through FatFs into pReadCache.
+from ctypes import string_at
+import re
+addr=int(re.search(r'(0x[0-9a-f]+) +pReadCache$',Path('build/art-test.map').read_text(),re.M)[1],16)
+saved=string_at(mgba.dll.retro_get_memory_data(2)+addr-0x02000000,4904)
+assert struct.unpack_from('<II',saved,4256)==(42,42)
+assert zlib.crc32(saved[:-4])==struct.unpack_from('<I',saved,4900)[0]
+mgba.dll.retro_unload_game()
+browser(entries,library=saved,cart=b'WRIT')
+verify_text('ABC',24,24)
+verify_text('ZZ',24,39)
+mgba.dll.retro_unload_game()
+print('Two equal primary IDs survive manual move, FAT write, readback and reboot')
+
+longname='A'*36+'-VERSION-2.GB'
+browser(vfat_entry(longname,directory_entry('AAAAAA~2.GB',0)))
+keys(8,3,4,4,8,3)
+mgba.run(180)
+verify_text(longname[-36:],10,22)
+keys(2)
+verify_text('FULL FILENAME',12,36)
+verify_text('-VERSION-2.GB',12,71)
+keys(0)
+verify_text('SD MATCHES   1 / 1',9,5)
+mgba.dll.retro_unload_game()
+print('Long names scroll and inspect without leaving search')
+
+many=b''.join(directory_entry('Z%07d.GB'%i,0) for i in range(1550))
+browser(many)
+keys(8)
+mgba.run(220)
+keys(3,4,4,4,8)
+mgba.held=3
+mgba.run(6)
+mgba.held=0
+mgba.run(12)
+mgba.held=-1
+mgba.run(40)
+verify_text('All titles',10,22)
+keys(3)
+mgba.run(240)
+verify_text('SD MATCHES   1 / 1550',9,5)
+keys(4)
+mgba.run(70)
+verify_text('Z0001549',10,92)
+keys(6,6)
+mgba.run(115)
+verify_text('Z0001533',10,92)
+keys(7)
+mgba.run(50)
+verify_text('Z0001541',10,92)
+mgba.dll.retro_unload_game()
+print('Cancellation and forward/backward paging across four search batches OK')
+
+mgba.load(bytearray(Path('build/Breeze-T13.1.gba').read_bytes()))
+mgba.run(80)
+keys(10,3,4,4,8,5,8) # NOR > A-Z
+verify_text("Advance Wars",24,24)
+verify_text("Golden Sun",24,39)
+verify_text("Metroid Fusion",24,54)
+keys(3,4,4,8,4,4,8,5,8) # Move selected Metroid to top
+verify_text("Metroid Fusion",24,24)
+verify_text("Advance Wars",24,39)
+keys(5,8,8,0,3,5,8) # Preview launch records the physical game
+verify_text("Advance Wars",20,32)
+keys(0,3,4,4,4,8,2)
+verify_text("NOR MATCHES   1 / 1",9,5)
+verify_text("Advance Wars",10,22)
+keys(8,3,4,4,8,4,4,4,8) # Recent first
+verify_text("Advance Wars",24,24)
+mgba.dll.retro_unload_game()
+print('NOR sorting, manual move, launch identity, search and recents OK')
 mgba.dll.retro_deinit()

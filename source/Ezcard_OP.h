@@ -1,3 +1,4 @@
+#pragma once
 #include <gba_base.h>
 
 #include "ff.h"
@@ -19,7 +20,17 @@ void IWRAM_CODE SetRompageWithHardReset(u16 page,u32 bootmode);
 void ReadSram(u32 address, u8* data , u32 size );
 void WriteSram(u32 address, u8* data , u32 size );
 int IWRAM_CODE Save_sav_info(u16 * SAV_info_buffer,u32 buffersize);
-int IWRAM_CODE FlashReady(vu16 *word,u16 expected);
+// Byte offsets are absolute across both chips, independent of the mapped bank.
+typedef enum { NOR_NONE, NOR_ERASE, NOR_BUFFER, NOR_WORD, NOR_VERIFY, NOR_ID_CHECK, NOR_SD_READ } NorOperation;
+typedef enum { NOR_MISMATCH, NOR_TIMEOUT, NOR_ABORT, NOR_LIMIT } NorReason;
+typedef struct {
+    NorOperation operation;
+    NorReason reason;
+    u32 offset;
+    u16 expected, observed;
+} NorFailure;
+extern NorFailure norFailure;
+int IWRAM_CODE FlashReady(vu16 *word,u16 expected,NorOperation op,u32 offset);
 int IWRAM_CODE Save_info_2_NOR(u32 offset,u16 *data,u32 size);
 int IWRAM_CODE Save_SET_info(u16 * SET_info_buffer,u32 buffersize);
 void IWRAM_CODE Read_NORgame_info();

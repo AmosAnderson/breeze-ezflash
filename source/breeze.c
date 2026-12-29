@@ -35,10 +35,18 @@ struct prefs {
     char last[MAXPATH];
     char favorites[MAX_FAV][MAXPATH];
     char recent[RECENTS][100];
+    // T12 ended here with three padding bytes and a CRC.
+    u32 order[MAX_NOR];
+    u8 startup,sort,ordered,extended;
+    u32 secondary[MAX_NOR];
+    u16 pages[MAX_NOR];
     u32 check;
 };
 static struct prefs pref EWRAM_BSS;
 static u16 sdpos,norpos;
+static u8 view[MAX_NOR];
+static const char *boots[]={"Last selection","SD root","NOR games","Favorites","Recent games"};
+static const char *sorts[]={"Catalog order","Title A-Z","Recent first","Largest first","Favorites first","Manual order"};
 static unsigned sdPart,sdParts,longNames;
 u16 bzAccent=RGB(12,29,27), bzFocus=RGB(2,13,16);
 int bzDemo;
@@ -152,15 +160,26 @@ static u32 check(struct prefs *v) {
 static int readPref(int id,struct prefs *v) {
     FIL f; UINT got;
     if(f_open(&f,stores[id],FA_READ)!=FR_OK) return 0;
-    int ok=f_read(&f,v,sizeof *v,&got)==FR_OK && got==sizeof *v;
+    int ok=f_read(&f,v,sizeof *v,&got)==FR_OK;
     f_close(&f);
     if(!ok)return 0;
+    const unsigned old=__builtin_offsetof(struct prefs,order);
+    _Static_assert(__builtin_offsetof(struct prefs,order)==4256,"legacy settings layout");
+    const unsigned t13=__builtin_offsetof(struct prefs,secondary);
+    _Static_assert(__builtin_offsetof(struct prefs,secondary)==4516,"T13 layout");
+    if(got==old+4 && v->magic==0x365a5242 && v->order[0]==crc32((u8*)v,old)){
+        memset((u8*)v+old,0,sizeof *v-old);
+    }else if(got==t13+4 && v->magic==0x375a5242 && v->secondary[0]==crc32((u8*)v,t13)){
+        memset((u8*)v+t13,0,sizeof *v-t13);
+        v->extended=0;
+    }else if(got!=sizeof *v || v->magic!=0x385a5242 || v->check!=check(v))return 0;
+    if(v->startup>=5 || v->sort>=6 || v->ordered>MAX_NOR || v->extended>1)return 0;
     for(int i=0;i<MAX_FAV;i++){
         char *s=v->favorites[i];
         if(s[MAXPATH-1] || (*s && *s!='#' && *s!='/'))return 0;
     }
     for(int i=0;i<RECENTS;i++)if(v->recent[i][99])return 0;
-    return v->magic==0x365a5242 && v->check==check(v) && v->theme<3 &&
+    return v->theme<3 &&
         v->speed<3 && v->clean<3 && !v->last[MAXPATH-1];
 }
 static int store(void) {
@@ -168,7 +187,7 @@ static int store(void) {
     FRESULT r=f_mkdir("/BREEZE");
     if(r!=FR_OK && r!=FR_EXIST) return 0;
     FIL f;UINT done;
-    pref.magic=0x365a5242;pref.sequence++;pref.check=check(&pref);
+    pref.magic=0x385a5242;pref.sequence++;pref.check=check(&pref);
     int id=pref.sequence&1;
     int ok=f_open(&f,stores[id],FA_CREATE_ALWAYS|FA_WRITE)==FR_OK;
     if(ok){
@@ -180,8 +199,18 @@ static int store(void) {
     }
     return 1;
 }
+// Browser edits are synchronous. Leave the first 8 KiB for store() readback.
+// No search, artwork load or game I/O may run between beginEdit and persist.
+_Static_assert(sizeof pref<=8192 && MAX_pReadCache_size>=16384,"preference scratch");
+static void apply(void);
+static void beginEdit(void){
+    memcpy(pReadCache+8192,&pref,sizeof pref);
+}
 static void persist(void) {
-    if(!store()) bzNotice("Preferences not saved","Check /BREEZE and free space");
+    if(!memcmp(&pref,pReadCache+8192,sizeof pref) || store())return;
+    memcpy(&pref,pReadCache+8192,sizeof pref);
+    apply();
+    bzNotice("Preferences not saved","Previous settings restored");
 }
 static void apply(void) {
     bzAccent=BREEZE_COLORS[pref.theme][0];
@@ -275,6 +304,7 @@ void bzRecent(char *file) {
     int i=0;
     while(i<RECENTS-1 && !bzNameEqual(pref.recent[i],file))i++;
     if(!i)return;
+    beginEdit();
     memmove(pref.recent+1,pref.recent,100*i);
     strcpy(pref.recent[0],file);
     persist();
@@ -297,7 +327,7 @@ static void title(char *dst,const char *name) {
     }
 }
 static const char *item(int page,unsigned index) {
-    if(page==NOR_list)return pNorFS[index].filename;
+    if(page==NOR_list)return pNorFS[view[index]].filename;
     if(index<folder_total)return pFolder[index].filename;
     return pFilename_buffer[index-folder_total].filename;
 }
@@ -313,12 +343,99 @@ static int favorite(const char *key) {
 }
 static void toggle(const char *key) {
     int i=favorite(key);
+    beginEdit();
     if(i<0){
         for(i=0;i<MAX_FAV && *pref.favorites[i];i++);
         if(i==MAX_FAV){bzNotice("Favorites full","Remove a favorite first");return;}
         strcpy(pref.favorites[i],key);
     }else *pref.favorites[i]=0;
     persist();
+}
+// The only indices passed to cartridge operations are physical catalog indices.
+static u32 identity(unsigned slot) {
+    char *s=pNorFS[slot].filename;
+    return crc32((u8*)s,strlen(s));
+}
+static u32 secondaryId(unsigned slot){
+    const u8 *s=(const u8*)pNorFS[slot].filename;
+    u32 hash=2166136261u;
+    while(*s)hash=(hash^*s++)*16777619u;
+    return hash;
+}
+static u32 rankOf(unsigned slot) {
+    const char *s=pNorFS[slot].filename;
+    if(pref.sort==2){
+        for(int i=0;i<RECENTS;i++)if(bzNameEqual(s,pref.recent[i]))return i;
+        return RECENTS;
+    }
+    if(pref.sort==3)return ~pNorFS[slot].filesize;
+    if(pref.sort==4){
+        for(int i=0;i<MAX_FAV;i++)
+            if(pref.favorites[i][0]=='#' && bzNameEqual(s,pref.favorites[i]+1))return 0;
+        return 1;
+    }
+    if(pref.sort==5){
+        u32 id=identity(slot);
+        u32 other=secondaryId(slot);
+        unsigned fallback=MAX_NOR;
+        for(unsigned i=0;i<pref.ordered;i++){
+            if(id!=pref.order[i])continue;
+            // T13 ties retain physical order until the next manual move.
+            if(!pref.extended)return i;
+            if(other!=pref.secondary[i])continue;
+            if(pNorFS[slot].rompage==pref.pages[i])return i;
+            if(fallback==MAX_NOR)fallback=i; // reinstalled at another page
+        }
+        return fallback;
+    }
+    return slot;
+}
+static void reorder(int selected) {
+    u32 ranks[MAX_NOR];
+    for(unsigned i=0;i<game_total_NOR;i++){
+        ranks[i]=rankOf(i);
+        unsigned j=i;
+        while(j){
+            unsigned prev=view[j-1];
+            if(pref.sort==1 ? strcasecmp(pNorFS[prev].filename,pNorFS[i].filename)<=0 :
+                              ranks[prev]<=ranks[i])break;
+            view[j]=prev;
+            j--;
+        }
+        view[j]=i;
+    }
+    norpos=0;
+    for(unsigned i=0;i<game_total_NOR;i++)if(view[i]==selected)norpos=i;
+}
+static void arrange(void){
+    int selected=norpos<game_total_NOR?view[norpos]:-1;
+    const char *choices[7];
+    for(int i=0;i<6;i++)choices[i]=sorts[i];
+    choices[6]="Move selected game...";
+    int mode=list("NOR DISPLAY ORDER",choices,7,pref.sort);
+    if(mode<0)return;
+    beginEdit();
+    if(mode==6){
+        if(selected<0){bzNotice("NOR empty","Install a game first");return;}
+        const char *names[MAX_NOR];
+        for(unsigned i=0;i<game_total_NOR;i++)names[i]=item(NOR_list,i);
+        int dest=list("MOVE TO THIS POSITION",names,game_total_NOR,norpos);
+        if(dest<0)return;
+        int step=dest>norpos?1:-1;
+        for(int i=norpos;i!=dest;i+=step)view[i]=view[i+step];
+        view[dest]=selected;
+        pref.ordered=game_total_NOR;
+        pref.extended=1;
+        for(unsigned i=0;i<game_total_NOR;i++){
+            pref.order[i]=identity(view[i]);
+            pref.secondary[i]=secondaryId(view[i]);
+            pref.pages[i]=pNorFS[view[i]].rompage;
+        }
+        mode=5;
+    }
+    pref.sort=mode;
+    persist();
+    reorder(selected);
 }
 static void icon(int x,int y,int index,u16 c) {
     static const unsigned short pixels[][10]={
@@ -367,7 +484,7 @@ static void drawRow(int page,int row,int index,int active,int art,int scroll) {
     if(shortrow)return;
     if(folder)strcpy(size,"DIR");
     else {
-        u32 n=page==NOR_list?pNorFS[index].filesize:pFilename_buffer[index-folder_total].filesize;
+        u32 n=page==NOR_list?pNorFS[view[index]].filesize:pFilename_buffer[index-folder_total].filesize;
         if(n>=1048576)sprintf(size,"%luM",n>>20);
         else sprintf(size,"%luK",n>>10);
     }
@@ -420,6 +537,11 @@ static int list(const char *heading,const char **names,int n,int start) {
         Clear(0,0,240,160,BZ_BG,1);
         panel(10,7,220,146);
         bzText(heading,20,14,bzAccent);
+        if(n>7){
+            char page[16];
+            snprintf(page,sizeof page,"%d/%d",at+1,n);
+            bzText(page,218-6*strlen(page),14,BZ_MUTED);
+        }
         for(int i=top;i<n && i<top+7;i++) {
             int y=32+(i-top)*14;
             if(i==at)Clear(16,y-1,208,14,bzAccent,1);
@@ -434,25 +556,28 @@ static int list(const char *heading,const char **names,int n,int start) {
     }
 }
 static void options(void) {
+    beginEdit();
     int row=0;
     const char *modes[]={"Original","No extension","Short titles"};
     const char *colors[]={"Lagoon","Mint","Sunrise"};
     const char *speeds[]={"Relaxed","Normal","Fast"};
     for(;;){
-        char a[36],b[36],c[36],d[36],e[36];
+        char a[36],b[36],c[36],d[36],e[36],f[36];
         sprintf(a,"File names        %s",modes[pref.clean]);
         sprintf(b,"Key repeat        %s",speeds[pref.speed]);
         sprintf(c,"Accent            %s",colors[pref.theme]);
         sprintf(d,"Verify writes     %s",pref.verify?"On":"Off");
         sprintf(e,"Cover art         %s",pref.art?"On":"Off");
-        const char *items[]={a,b,c,d,e,"Save and return"};
-        row=list("BREEZE SETTINGS",items,6,row);
-        if(row<0 || row==5){persist();return;}
+        sprintf(f,"Startup           %s",boots[pref.startup]);
+        const char *items[]={a,b,c,d,e,f,"Save and return"};
+        row=list("BREEZE SETTINGS",items,7,row);
+        if(row<0 || row==6){persist();return;}
         if(!row)pref.clean=(pref.clean+1)%3;
         if(row==1)pref.speed=(pref.speed+1)%3;
         if(row==2)pref.theme=(pref.theme+1)%3;
         if(row==3)pref.verify^=1;
         if(row==4)pref.art^=1;
+        if(row==5)pref.startup=(pref.startup+1)%5;
         apply();
     }
 }
@@ -461,7 +586,9 @@ static void options(void) {
 // For a saved path or the parent folder we locate its part on the first pass.
 static void refreshFind(const char *target) {
     if(bzDemo)return;
+    int selected=norpos<game_total_NOR?view[norpos]:-1;
     Check_NOR_flash();
+    reorder(selected);
     if(f_chdir(currentpath)!=FR_OK){strcpy(currentpath,"/");f_chdir("/");sdPart=0;}
     for(;;) {
         DIR dir;FILINFO file;
@@ -525,7 +652,7 @@ static int jump(const char *key,int *page) {
     if(*key=='#') {
         int n=installed(key+1);
         if(n<0)return 0;
-        *page=NOR_list;norpos=n;return 1;
+        *page=NOR_list;reorder(n);return 1;
     }
     const char *s=strrchr(key,'/');
     if(!s || *key!='/' || s-key>=MAX_path_len)return 0;
@@ -567,24 +694,244 @@ static void recall(int recent,int *page) {
         else if(recent)bzNotice("No longer installed","Check NOR");
     }
 }
+// Keep search separate from the normal browser. A result resolves back to
+// its original path before any game action, including delete or restore.
+struct query {
+    char text[25];
+    unsigned system,status;
+    int initial;
+};
+static int matches(const char *s,const struct query *q){
+    unsigned type=Check_file_type((char*)s);
+    if(type==255 || (q->system && type+1!=q->system))return 0;
+    if(q->initial){
+        if(nameChar(&s)!=q->initial)return 0;
+    }else if(*q->text){
+        size_t n=strlen(q->text);
+        const char *end=strrchr(s,'.');
+        while(end-s>=(int)n && strncasecmp(s,q->text,n))nameChar(&s);
+        if(end-s<(int)n)return 0;
+    }
+    return 1;
+}
+#define BATCH 512
+#define MARKS 256
+typedef char Hit[100];
+// The directory stays open for the entire search. FatFs cursors reference
+// its filesystem window, never the temporary FILINFO. No writes while open.
+struct search {
+    Hit hits[2][BATCH];
+    DIR mark[MARKS];
+    int cached[2];
+    u8 slots[MAX_NOR];
+};
+_Static_assert(sizeof(struct search)<=MAX_pReadCache_size,"search workspace");
+
+// Scan once for the count and two result batches. For later misses start
+// from the closest saved cursor, then stop as soon as the batch is filled.
+static int collect(int page,const struct query *q,struct search *cache,DIR *dir,
+                   unsigned batch,unsigned known){
+    FILINFO info;
+    unsigned mark=batch<MARKS?batch:MARKS-1;
+    unsigned total=mark*BATCH;
+    if(dir)*dir=cache->mark[mark];
+    unsigned stop=known?(batch+1)*BATCH:2*BATCH;
+    if(known && stop>known)stop=known;
+    bzStatus("Searching...          B Cancel");
+    for(unsigned i=0;;i++){
+        const char *s;
+        if(dir){
+            if(!(i%16)){
+                scanKeys();
+                if(keysHeld()&KEY_B)return -2;
+                if(i && !(i%256)){
+                    char msg[36];
+                    snprintf(msg,sizeof msg,"Found %u        B Cancel",total);
+                    bzStatus(msg);
+                }
+            }
+            if(f_readdir(dir,&info)!=FR_OK)return -1;
+            s=info.fname;
+            if(!*s)break;
+            if((info.fattrib&(AM_DIR|AM_HID|AM_SYS)) || *s=='.' || strlen(s)>=100)continue;
+        }else{
+            if(i>=(page==NOR_list?game_total_NOR:game_total_SD))break;
+            s=item(page,page==NOR_list?i:i+folder_total);
+        }
+        if(!matches(s,q))continue;
+        if(page==SD_list && q->status && (installed(s)>=0)!=(q->status==1))continue;
+        if(page==NOR_list)cache->slots[total]=view[i];
+        if(total>=batch*BATCH && total<stop)
+            strcpy(cache->hits[total/BATCH%2][total%BATCH],s);
+        total++;
+        if(known && total==stop)break;
+        if(dir && !known && !(total%BATCH) && total/BATCH<MARKS)
+            cache->mark[total/BATCH]=*dir;
+    }
+    if(known && total!=stop)return -1;
+    cache->cached[batch%2]=batch;
+    if(!known && total>BATCH)cache->cached[1]=1;
+    return known?known:total;
+}
+static void inspectHit(const char *name){
+    Clear(0,0,240,160,BZ_BG,1);
+    panel(5,27,230,106);
+    bzText("FULL FILENAME",12,36,bzAccent);
+    for(int row=0;*name;row++){
+        const char *start=name;
+        while(*name && name-start<36){
+            if((u8)*name>=0x81 && (u8)*name<=0xfe && name-start==35)break;
+            nameChar(&name);
+        }
+        DrawHZText12((char*)start,name-start,12,57+row*14,BZ_INK,1);
+    }
+    bzText("B  Back to results",12,111,BZ_MUTED);
+    while(!(press()&(KEY_B|KEY_SELECT))){}
+}
+static unsigned resultKey(const char *s,int y){
+    const char *p=s;
+    unsigned pause=70;
+    for(;;){
+        VBlankIntrWait();scanKeys();
+        unsigned k=keysDown()|(keysDownRepeat()&(KEY_UP|KEY_DOWN|KEY_LEFT|KEY_RIGHT));
+        if(k)return k;
+        if(--pause==0){
+            if(strlen(s)<=36){pause=70;continue;}
+            if(strlen(p)<=36){p=s;pause=70;}
+            else{
+                nameChar(&p);
+                pause=strlen(p)<=36?60:10;
+            }
+            Clear(5,y-1,230,14,bzAccent,1);
+            DrawHZText12((char*)p,36,10,y,BZ_BG,1);
+        }
+    }
+}
+static int results(int page,const struct query *q){
+    struct search *cache=(struct search*)pReadCache;
+    DIR dir;
+    int disk=page==SD_list && !bzDemo;
+    if(disk){
+        if(f_opendir(&dir,currentpath)!=FR_OK){bzNotice("Cannot open folder","Check the microSD");return 0;}
+        cache->mark[0]=dir;
+    }
+    cache->cached[0]=cache->cached[1]=-1;
+    int at=0,total=0,chosen=0;
+    for(;;){
+        int batch=at/BATCH;
+        if(cache->cached[batch%2]!=batch){
+            total=collect(page,q,cache,disk?&dir:NULL,batch,total);
+            if(total<=0)break;
+        }
+        Hit *hits=cache->hits[batch%2];
+        Clear(0,0,240,160,BZ_BG,1);
+        char head[40];
+        snprintf(head,sizeof head,"%s MATCHES   %d / %d",page==NOR_list?"NOR":"SD",at+1,total);
+        bzText(head,9,5,bzAccent);
+        for(int i=at/8*8;i<total && i<at/8*8+8;i++){
+            int y=22+14*(i%8);
+            if(i==at)Clear(5,y-1,230,14,bzAccent,1);
+            DrawHZText12(hits[i%BATCH],36,10,y,i==at?BZ_BG:BZ_INK,1);
+        }
+        bzText("A Locate  Select Name  <> Page  B Edit",6,142,BZ_MUTED);
+        unsigned k=resultKey(hits[at%BATCH],22+14*(at%8));
+        if(k&KEY_B)break;
+        if(k&KEY_SELECT){inspectHit(hits[at%BATCH]);continue;}
+        if(k&KEY_A){chosen=1;break;}
+        if(k&KEY_UP)at=at?at-1:total-1;
+        if(k&KEY_DOWN)at=(at+1)%total;
+        if(k&KEY_LEFT)at=at>=8?at-8:0;
+        if(k&KEY_RIGHT)at=at+8<total?at+8:total-1;
+    }
+    if(disk)f_closedir(&dir);
+    if(total==-2)releaseKeys();
+    if(total==-1)bzNotice("Directory read failed","Check the microSD");
+    if(!total)bzNotice("No games found","Try another name or filter");
+    if(!chosen)return 0;
+    if(page==NOR_list){reorder(cache->slots[at]);return 1;}
+    // Copy before refreshing. Other browser operations reuse the scratch area.
+    char key[MAXPATH];
+    const char *target=cache->hits[at/BATCH%2][at%BATCH];
+    int len=snprintf(key,sizeof key,"%s%s%s",currentpath,strcmp(currentpath,"/")?"/":"",target);
+    if(len<0 || len>=MAXPATH || !jump(key,&page))
+        bzNotice("File no longer found","Check the original folder");
+    return 1;
+}
+static void findGames(int page){
+    static const char keys[]="ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+    static const char *systems[]={"All","GBA","GBC","GB","NES"
+#ifdef BREEZE_S8
+        ,"GG","SMS"
+#ifdef BREEZE_LYNX
+        ,"LNX"
+#endif
+#endif
+    };
+    static const char *status[]={"All","Installed","Uninstalled"};
+    static struct query saved[2];
+    struct query *q=&saved[page];
+    int at=0;
+    for(;;){
+        Clear(0,0,240,160,BZ_BG,1);
+        char line[40];
+        snprintf(line,sizeof line,"%s   L System: %s",page==NOR_list?"NOR":"SD",systems[q->system]);
+        bzText(line,6,3,bzAccent);
+        if(page==SD_list){sprintf(line,"R %s",status[q->status]);bzText(line,154,3,BZ_GOLD);}
+        panel(5,18,230,19);
+        bzText(*q->text?q->text:"All titles",10,22,*q->text?BZ_INK:BZ_MUTED);
+        for(int i=0;i<39;i++){
+            int x=5+19*(i%12),y=40+18*(i/12),w=18;
+            char cell[2]={0};
+            const char *label;
+            if(i<36){cell[0]=keys[i];label=cell;}
+            else{x=5+76*(i-36);w=75;label=i==36?"Space":i==37?"Backspace":"Clear";}
+            Clear(x,y,w,16,i==at?bzAccent:BZ_PANEL,1);
+            bzText(label,x+(w-6*strlen(label))/2,y+2,i==at?BZ_BG:BZ_INK);
+        }
+        bzText("A Type    Start Search    B Back",9,119,BZ_INK);
+        bzText("Select  Jump to highlighted initial",9,138,BZ_MUTED);
+        unsigned k=press();
+        if(k&KEY_B)return;
+        if(k&KEY_L)q->system=(q->system+1)%(sizeof systems/sizeof *systems);
+        if(page==SD_list && (k&KEY_R))q->status=(q->status+1)%3;
+        if(k&KEY_LEFT)at=at>=36?36+(at-36+2)%3:at/12*12+(at+11)%12;
+        if(k&KEY_RIGHT)at=at>=36?36+(at-36+1)%3:at/12*12+(at+1)%12;
+        if(k&KEY_UP)at=at>=36?24+4*(at-36):at<12?36+at/4:at-12;
+        if(k&KEY_DOWN)at=at>=36?4*(at-36):at>=24?36+(at-24)/4:at+12;
+        if(k&KEY_A){
+            size_t n=strlen(q->text);
+            if(at==38)q->text[0]=0;
+            else if(at==37){if(n)q->text[n-1]=0;}
+            else if(n<sizeof q->text-1){q->text[n]=at==36?' ':keys[at];q->text[n+1]=0;}
+        }
+        if((k&KEY_START) || ((k&KEY_SELECT) && at<36)){
+            q->initial=((k&KEY_SELECT) && at<36)?keys[at]:0;
+            if(results(page,q))return;
+        }
+    }
+}
 static void quick(int *page,unsigned idx,int count) {
     int game=count && (*page==NOR_list || idx>=folder_total) &&
         Check_file_type((char*)item(*page,idx))!=255;
     char key[MAXPATH]={0};
     if(game)game=full(key,*page,idx);
+    int parts=*page==SD_list && (sdParts>1 || longNames);
     const char *choices[]={"Favorites","Recently played",
         !game?"Favorite unavailable":favorite(key)>=0?"Remove favorite":"Add favorite",
-        game?"Restore save":"Restore unavailable","NOR storage","Breeze settings","About Breeze",
-        longNames?"Folder limits / parts":"Next SD part"};
-    int parts=*page==SD_list && (sdParts>1 || longNames);
-    int row=list("LIBRARY",choices,7+parts,0);
-    if(row==7)folderInfo();
+        game?"Restore save":"Restore unavailable","NOR storage","Breeze settings","Search / filter / A-Z",
+        *page==NOR_list?"NOR order / move":"About Breeze",
+        *page==NOR_list?"About Breeze":longNames?"Folder limits / parts":"Next SD part"};
+    int row=list("LIBRARY",choices,8+(parts || *page==NOR_list),0);
+    if(row==8 && parts)folderInfo();
+    if(row==6)findGames(*page);
+    if(row==7 && *page==NOR_list)arrange();
+    else if((row==7 && *page==SD_list) || (row==8 && !parts))bzHelp();
     if(row==0 || row==1)recall(row,page);
     if(game && (row==2 || row==3)){
-        if(row==2)toggle(key);
+        if(row==2){toggle(key);reorder(view[norpos]);}
         else {
             const char *file=item(*page,idx);
-            int nor=*page==NOR_list ? (int)idx : installed(file);
+            int nor=*page==NOR_list ? view[idx] : installed(file);
             u32 expected=Check_file_type((char*)file) ? 65536 : BZ_UNKNOWN_SIZE;
             if(nor>=0)expected=Get_savefilesize(pNorFS[nor].reserved1 ? 0xee : pNorFS[nor].savemode);
             bzSaveRestore(file,expected);
@@ -592,7 +939,6 @@ static void quick(int *page,unsigned idx,int count) {
     }
     if(row==4){bzSpace();refresh();}
     if(row==5)options();
-    if(row==6)bzHelp();
 }
 static void demoMenu(int page,int pos) {
     int row=0,fram=page==NOR_list && bzOwnsFram(pos);
@@ -623,13 +969,18 @@ void bzBrowser(int demo) {
             if(readPref(i,v) && v->sequence>pref.sequence)memcpy(&pref,v,sizeof pref);
         }
         refresh();
-        if(*pref.last)jump(pref.last,&page);
+        if(!pref.startup && *pref.last)jump(pref.last,&page);
+        if(pref.startup==2)page=NOR_list;
     }else{
-        sdpos=5;
+        reorder(0);sdpos=5;
         strcpy(pref.favorites[0],"/Golden Sun (USA, Europe).gba");
         strcpy(pref.recent[0],pNorFS[0].filename);
     }
     apply();
+    if(pref.startup>=3){
+        recall(pref.startup==4,&page);
+        releaseKeys();
+    }
     int top=0,dirty=1;
     unsigned tick=0;
     for(;;){
@@ -677,7 +1028,7 @@ void bzBrowser(int demo) {
         if((down&KEY_START)&&(keysHeld()&KEY_L) && page==SD_list && count && *pos>=folder_total){
             if(!demo){SD_list_L_START(0,*pos,folder_total);refresh();}
         }else if(down&KEY_START){quick(&page,*pos,count);top=0;}
-        else if(down&KEY_SELECT){pref.art^=1;persist();}
+        else if(down&KEY_SELECT){beginEdit();pref.art^=1;persist();}
         else if(down&KEY_L){
             if(page==SD_list && !(keysHeld()&KEY_START)){
                 while(keysHeld()&KEY_L){
@@ -709,12 +1060,12 @@ void bzBrowser(int demo) {
                 if(strlen(key)>=MAX_path_len || f_chdir(key)!=FR_OK){bzNotice("Cannot open folder","Check folder name and path");continue;}
                 strcpy(currentpath,key);sdpos=top=sdPart=0;refresh();continue;
             }
-            if(strcmp(key,pref.last)){strcpy(pref.last,key);persist();}
+            if(strcmp(key,pref.last)){beginEdit();strcpy(pref.last,key);persist();}
             if(page==SD_list) {
                 int cart=installed(item(page,*pos));
                 if(cart>=0) {
                     if(bzConfirm("Already installed","Go to this game in NOR?")){
-                        page=NOR_list;norpos=cart;top=0;
+                        page=NOR_list;reorder(cart);top=0;
                     }
                     continue;
                 }
@@ -728,12 +1079,12 @@ void bzBrowser(int demo) {
 #endif
                 }
             }
-            if(demo)demoMenu(page,*pos);
+            if(demo){demoMenu(page,page==NOR_list?view[*pos]:*pos);reorder(view[norpos]);}
             else if(page==SD_list){
                 if(SD_list_MENU(0,*pos,0xbb)==2){page=NOR_list;top=0;}
                 refresh();
-                if(page==NOR_list){int i=installed(strrchr(key,'/')+1);norpos=i<0?0:i;}
-            }else{NOR_list_MENU(0,*pos);refresh();}
+                if(page==NOR_list){int i=installed(strrchr(key,'/')+1);reorder(i);}
+            }else{NOR_list_MENU(0,view[*pos]);refresh();}
         }
 again: releaseKeys();
     }

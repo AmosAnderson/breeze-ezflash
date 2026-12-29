@@ -30,6 +30,7 @@ flags=['-mcpu=arm7tdmi','-mthumb','-mthumb-interwork','-Os','-fcommon','-fstack-
 if lynx: flags.append('-DBREEZE_LYNX')
 if lynx and emu_test: flags.append('-DLYNX_TEST_BIOS')
 if s8: flags.append('-DBREEZE_S8')
+if nor_test: flags.append('-DBREEZE_NOR_TEST')
 objs=[]
 for f in [crt/'gba_crt0.s']+list((lib/'src').glob('*.s'))+[lib/'src'/x for x in ['CpuSet.c','input.c','interrupt.c','IntrWait.c']]+[f for f in P('source').rglob('*') if f.suffix in ('.c','.s')]:
  o=out/(('lib_' if f.is_absolute() else '')+f.name+'.o')
@@ -53,7 +54,7 @@ if nor_test:
 if save_test:
  objs += [P('preview/save_test.c')]+['-Wl,--wrap='+f for f in 'main disk_read disk_write get_fattime SetRampage ReadSram WriteSram Bank_Switching Read_sav_info Save_sav_info bzNotice bzConfirm bzConfirmFile f_rename'.split()]
 if art_test:
- objs += [P('preview/art_test.c')]+['-Wl,--wrap='+f for f in 'main disk_read disk_write get_fattime rtc_enable rtc_gettime rtc_disenable'.split()]
+ objs += [P('preview/art_test.c')]+['-Wl,--wrap='+f for f in 'main disk_read disk_write get_fattime Check_NOR_flash f_chdir crc32 rtc_enable rtc_gettime rtc_disenable'.split()]
 if emu_test:
  wraps = 'main disk_read disk_write get_fattime Check_NOR_flash Find_NOR_space Block_Erase WriteFlash_with64word bzVerify bzCompareBlock CommitCatalog Read_S98NOR_ID'
  objs += [P('preview/emu_test.c')]+['-Wl,--wrap='+f for f in wraps.split()]
@@ -74,10 +75,10 @@ print(run(gcc.replace('gcc.exe','size.exe'),elf))
 
 if preview:
  data=bytearray((out/'demo.gba').read_bytes())
- data[0xa0:0xb0]=b'BREEZE T11  ' + b'APVE'
+ data[0xa0:0xb0]=b'BREEZE T13.1' + b'APVE'
  data[0xbd]=(-sum(data[0xa0:0xbd])-25)&255
  from theme import resource
  image=resource(P('image.bin').read_bytes())
  assert len(data)<0x100000
  data=data.ljust(0x100000,b'\xff')+bytes(0x2648)+image[0x2648:0x94450]
- P('build/Breeze-T11.gba').write_bytes(data)
+ P('build/Breeze-T13.1.gba').write_bytes(data)

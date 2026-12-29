@@ -364,7 +364,7 @@ void CheckSwitch(void)
 }
 //---------------------------------------------------------------------------------
 
-// Breeze T11 reads external emulators only during NOR installation.
+// Breeze reads external emulators only during NOR installation.
 #ifdef BREEZE_LYNX
 enum { EMU_GG=4, EMU_SMS=5, EMU_LYNX=6, EMU_LAST=EMU_LYNX };
 #elif defined(BREEZE_S8)
@@ -487,7 +487,12 @@ u32 IWRAM_CODE LoadEMU2NOR(TCHAR *filename, u32 NORaddress,u32 is_EMU)
     if (is_EMU<1 || is_EMU>EMU_LAST || strlen(filename)>=sizeof entry.filename) return 1;
     char key[104];
     if(!bzSaveName(key,filename)) return 8;
-    if(Read_S98NOR_ID()!=NOR_ID) return 4;
+    norFailure.operation=NOR_NONE;
+    u16 id=Read_S98NOR_ID();
+    if(id!=NOR_ID) {
+        norFailure=(NorFailure){NOR_ID_CHECK,NOR_MISMATCH,0,NOR_ID,id};
+        return 4;
+    }
     FRESULT opened=f_open(&core,emuPath(is_EMU),FA_READ);
     if (opened!=FR_OK) return opened==FR_NO_FILE || opened==FR_NO_PATH ? 6 : 1;
     u32 tailCRC=0;
@@ -1020,8 +1025,43 @@ u8 NOR_list_MENU(u32 show_offset,	u32 file_select)
 	return 0;
 }
 //---------------------------------------------------------------
+// Render only after restoring the OS bank and IRQs. Leave the progress
+// percentage visible and keep the report on screen until B is released.
 static void Show_NOR_error(u32 result)
 {
+    NorFailure f=norFailure;
+    if((result==1 || result==4) && f.operation!=NOR_NONE) {
+        char line[40];
+        Clear(6,36,228,86,BZ_PANEL,1);
+        if(f.operation==NOR_SD_READ) {
+            bzText("SD read failed",14,43,BZ_ERR);
+            sprintf(line,"File block at 0x%08lX",f.offset);
+            bzText(line,14,62,BZ_INK);
+            if(f.observed) sprintf(line,"FatFs error %u",f.observed);
+            else strcpy(line,"Short read");
+            bzText(line,14,80,BZ_INK);
+        } else {
+            const char *area=f.offset>=First_game_address ? "Game" :
+                f.offset>=NOR_FAT_offset ? "Mirror" :
+                f.offset>=SET_info_offset ? "Settings" :
+                f.offset>=NOR_info_offset ? "Directory" : "Cartridge";
+            const char *op=f.operation==NOR_ID_CHECK ? "ID" :
+                f.operation==NOR_ERASE ? "erase" :
+                f.operation==NOR_VERIFY ? "verify" : "program";
+            sprintf(line,"%s %s failed",area,op);
+            bzText(line,14,43,BZ_ERR);
+            sprintf(line,"NOR 0x%08lX   %s",f.offset,
+                f.reason==NOR_TIMEOUT ? "Timeout" :
+                f.reason==NOR_LIMIT ? "Timing limit" :
+                f.reason==NOR_ABORT ? "Buffer abort" : "Mismatch");
+            bzText(line,14,62,BZ_INK);
+            sprintf(line,"Expected %04X   Read %04X",f.expected,f.observed);
+            bzText(line,14,80,BZ_INK);
+        }
+        bzText("B  Back",14,101,bzAccent);
+        wait_btn();
+        return;
+    }
     Clear(0,140,240,20,gl_color_cheat_black,1);
     DrawHZText12(result == 3 ? (char*)nor_error : result==4 ? "NOR write/verify failed" : result==5 ? "Use clean install" : "NOR or SD error",0,4,144,gl_color_text,1);
     DrawHZText12("B: Back",0,190,144,gl_color_text,1);
@@ -1179,6 +1219,7 @@ re_show_menu:
 	DrawHZText12(gl_Loading,0,(240-strlen(gl_Loading)*6)/2,74, gl_color_text,1);
 
 	u32 gamefilesize=0;
+    norFailure.operation=NOR_NONE;
 	init_FAT_table();
 	if(f_chdir(currentpath)!=FR_OK ||
 	   (!is_EMU && !readGameHeader(pfilename,GAMECODE,&gamefilesize))) {
