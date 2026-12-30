@@ -14,7 +14,7 @@
 extern FIL gfile;
 extern void Draw_select_icon(u32 X, u32 Y, u32 mode);
 
-ST_entry pCHEAT[3000] EWRAM_BSS;
+ST_entry pCHEAT[MAX_CHEAT_CODES] EWRAM_BSS;
 u32 gl_cheat_count;
 static const u16 gl_color_chtBG = RGB(4,8,0xC);
 

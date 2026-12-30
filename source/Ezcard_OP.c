@@ -580,12 +580,26 @@ static const u32 crc32tab[] = {
  0xb3667a2eL, 0xc4614ab8L, 0x5d681b02L, 0x2a6f2b94L,
  0xb40bbe37L, 0xc30c8ea1L, 0x5a05df1bL, 0x2d02ef8dL 
 };
+static u32 extendCRC(u32 crc,const u8 *buf,u32 size)
+{
+	for (u32 i = 0; i < size; i++)
+		crc = crc32tab[(crc ^ buf[i]) & 0xff] ^ (crc >> 8);
+	return crc;
+}
 u32 crc32(unsigned char *buf, u32 size)
 {
-	u32 i, crc;
-	crc = 0xFFFFFFFF;
-	for (i = 0; i < size; i++)
-		crc = crc32tab[(crc ^ buf[i]) & 0xff] ^ (crc >> 8);
-		
-	return crc^0xFFFFFFFF;
+    return extendCRC(0xffffffff,buf,size)^0xffffffff;
+}
+
+// Only interactive diagnostics can cancel. Installation and catalog
+// validation always compute their full checksums.
+int scanPageCRC(u32 *sum)
+{
+    u32 crc=0xffffffff;
+    for(u32 i=0;i<MAX_pReadCache_size;i+=4096) {
+        if(!(REG_KEYINPUT&KEY_B))return 0;
+        crc=extendCRC(crc,pReadCache+i,4096);
+    }
+    *sum=crc^0xffffffff;
+    return 1;
 }

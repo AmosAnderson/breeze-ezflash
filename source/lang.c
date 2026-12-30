@@ -167,12 +167,13 @@ const char *en_rom_menu[] = {
 	"Save",
 	"CHEAT",
 };
-const char *en_nor_op[5]={
+const char *en_nor_op[]={
 	"Play game",
+	"Check reads",
 	"Remove game",
 	"Format NOR",
-	"Load save to FRAM",
-	"Back up FRAM",
+	"Save manager",
+	"Mode B saves",
 };	
 
 //---------------------------------------------------------------------------------

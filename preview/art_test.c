@@ -36,7 +36,8 @@ DRESULT __wrap_disk_read(BYTE drv,BYTE *dst,LBA_t lba,UINT count) {
     return RES_OK;
 }
 DRESULT __wrap_disk_write(BYTE drv,const BYTE *src,LBA_t lba,UINT count) {
-    if(!fixture("WRIT"))return RES_WRPRT;
+    if(fixture("DUPE")) *(vu16*)0x06015000=1;
+    if(!fixture("WRIT") && !fixture("SCAN") && !fixture("SAVE"))return RES_WRPRT;
     while(count--){
         BYTE *dst=sector(lba++,1);
         if(!dst)return RES_ERROR;
@@ -64,6 +65,12 @@ int __wrap_rtc_gettime(u8 *data) {memset(data,0,3);return 0;}
 // Optional catalog for boot and display-order checks on the read-only disk.
 u32 __wrap_Check_NOR_flash(void) {
     game_total_NOR=0;
+    if(fixture("SCAN") || fixture("FAIL")) {
+        game_total_NOR=1;
+        strcpy(pNorFS[0].filename,"ABC.GBA");
+        pNorFS[0].rompage=64;
+        pNorFS[0].filesize=0x40000;
+    }
     if(fixture("CART") || fixture("DUPE") || fixture("WRIT")){
         game_total_NOR=3;
         strcpy(pNorFS[0].filename,"ZZ.NES");

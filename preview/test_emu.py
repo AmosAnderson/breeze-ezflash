@@ -4,9 +4,12 @@ from pathlib import Path
 import hashlib
 import struct
 import sys
+import zlib
 import mgba
 from check_emu import validate
 
+loader_only = "--loader-only" in sys.argv
+if loader_only: sys.argv.remove("--loader-only")
 lynx = "--lynx" in sys.argv
 if lynx: sys.argv.remove("--lynx")
 fixture = bytes(range(256))*2
@@ -105,8 +108,16 @@ def install(rom, binary=core, kind=3, status=0, fault=0, boot=fixture):
     cart = bytearray(base + card(kind,binary,rom,boot,name) + expected)
     struct.pack_into("<III",cart,0x1fff00,kind,(len(expected)+0x3ffff)&~0x3ffff,fault)
     mgba.load(cart)
-    mgba.run(180 + 24*(len(rom)//131072))
-    result = struct.unpack("<7I",string_at(mgba.dll.retro_get_memory_data(3)+0x15000,28))
+    address=mgba.dll.retro_get_memory_data(3)+0x15000
+    for _ in range(50+10*(len(expected)//131072)):
+        mgba.run(10)
+        result=struct.unpack("<7I",string_at(address,28))
+        if result[0]==0x54455354:break
+    assert result[0]==0x54455354,(kind,len(rom),result)
+    if not status:
+        for p in range(0,len(expected),131072):
+            saved=string_at(address+28+4*(p//131072),4)
+            assert int.from_bytes(saved,'little')==zlib.crc32(expected[p:p+131072]),(kind,p,result)
     mgba.dll.retro_unload_game()
     print("NOR",kind,len(rom),result)
     count = len(expected) if not status else fault*131072 if status==4 else 131072 if fault==4 else 0
@@ -131,8 +142,9 @@ def color_test(color, pixel):
     print("NROM color", color, "passed")
 
 
-color_test(0x16, bytes([64, 217]))
-color_test(0x2a, bytes([201, 78]))
+if not loader_only:
+    color_test(0x16, bytes([64, 217]))
+    color_test(0x2a, bytes([201, 78]))
 boundary = 262144 - len(core) - 48
 for size in (boundary-1, boundary, boundary+1, 524304):
     install((bytes(range(251)) * (size//251+1))[:size])

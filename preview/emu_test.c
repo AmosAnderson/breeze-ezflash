@@ -3,6 +3,7 @@
 #include <string.h>
 #include "ff.h"
 #include "ezkernel.h"
+#include "NORflash_OP.h"
 #include "diskio.h"
 extern FATFS EZcardFs;
 extern u8 NOR_FAT_buffer[];
@@ -81,6 +82,13 @@ int __wrap_main(void) {
         strcmp(save,CONFIG[0]==4?"TEST.GG.esv":CONFIG[0]==5?"TEST.SMS.esv":"TEST.LNX.esv"))) error=__LINE__;
 #endif
     r[1]=LoadEMU2NOR(file,0,CONFIG[0]);
+    if(!r[1]) {
+        extern u32 game_total_NOR;
+        game_total_NOR=1;
+        const u32 *ref=NorReference(0);
+        if(!ref) error=__LINE__;
+        else for(unsigned i=0;i<CONFIG[1]/BLOCK;i++)r[7+i]=ref[i];
+    }
     r[6]=NOR_FAT_buffer[0];
     r[2]=error; r[3]=erased; r[4]=checked; r[5]=saved;
     r[0]=0x54455354;

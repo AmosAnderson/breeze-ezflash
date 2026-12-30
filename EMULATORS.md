@@ -1,4 +1,4 @@
-# Breeze 0.13.6 / T13.6 setup and reference
+# Breeze 0.15.6 / T15.6 setup and reference
 
 **EZ-FLASH Air on FW5 only.** This build has passed desktop tests.
 Physical cartridge testing is pending. Check the version in Help before
@@ -6,7 +6,7 @@ installing. The kernel does not update the FPGA.
 
 [Install or upgrade](#installing-and-updating) |
 [Card layout](#card-layout) | [Get emulators](#building-or-sourcing-an-emulator) |
-[Search and controls](#t136-library-controls) |
+[Search and controls](#t156-library-controls) |
 [Save recovery](#save-migration-and-recovery) |
 [NOR recovery](#browsing-and-nor-recovery) |
 [Troubleshooting](#troubleshooting)
@@ -29,10 +29,10 @@ game filename when switching players. Save formats can differ between builds.
    both preference files, `BREEZE/A.DAT` and `BREEZE/B.DAT`, if present.
    Keep a known working kernel for rollback.
 2. For a kernel upgrade, copy `ezairkernel.bin` to the microSD root.
-   In a source build, find it in `build/Breeze-0.13.6-T13.6/`. With power off,
+   In a source build, find it in `build/Breeze-0.15.6-T15.6/`. With power off,
    insert the card in Mode A. Hold **R** during power-on, confirm with
    **A**, keep power stable and follow the completion prompt. Check Help
-   for **Breeze 0.13.6 / T13.6** and **FW5**. Skip this step for later emulator swaps.
+   for **Breeze 0.15.6 / T15.6** and **FW5**. Skip this step for later emulator swaps.
 3. For emulation, copy trusted cartridge builds to the [paths below](#card-layout).
    Do not use ZIPs, multiboot builds, or compilations with games or BIOS
    data already appended. Keep **Verify writes** enabled in Breeze settings.
@@ -83,7 +83,7 @@ alone cannot separate their saves or installed-game matches.
 
 **Finish pending backups in the old kernel before upgrading or downgrading.**
 Copy the entire `/SAVER/` folder to a computer first, including `Breeze`.
-If T13.6 finds pending emulator data without a known owner, check the target
+If T15.6 finds pending emulator data without a known owner, check the target
 name before approving a backup. Keep the card inserted and power stable
 while a file is being written. Recovery cannot guarantee an intact FAT
 filesystem after power loss.
@@ -103,7 +103,7 @@ filesystem after power loss.
   Press B to decline, then A to start fresh or B again to cancel. The old
   file and history stay in place. Shorten and reinstall older emulated
   titles over 96 bytes. Copy matching saves under the new names first.
-- **Start > Restore save** lists slots 1 to 3, newest first. If only an
+- **Start > Save manager > Automatic backups** lists slots 1 to 3, newest first. If only an
   older slot survives, restore it before play. Emulator saves must be
   65,536 bytes. Installed GBA titles use their NOR save mode. No-save mode
   disables restore. A GBA title without a NOR match requires confirmation
@@ -117,6 +117,61 @@ filesystem after power loss.
   Back up these files before examining them. A staged file can be incomplete.
   Breeze checks SRAM after loading both banks before scheduling a backup.
 
+### Save Manager
+
+Press **Start > Save manager** in the browser. Select the installed NOR
+entry for the most reliable save size and for cartridge transfers. From
+a folder or an empty library you can still open **Recovery center** and
+**Export all live saves**. Keep a separate computer backup before testing.
+
+1. **Save health** shows the save name, expected type and size when known,
+   live SD size and CRC32, FAT time when available, automatic backup
+   presence and pending writes. All-zero and all-FF files look blank.
+   Equal checksums cannot establish ownership or which copy is newer.
+2. **Mode B saves** is available for the game at the first physical NOR
+   slot, marked **B**. A known save size and unique match are required.
+   Choose a direction to compare first. **B** cancels. Confirm ownership
+   yourself, especially after changing games. Only the configured save
+   range is compared and copied. Back up cartridge progress before removing
+   that game. To reassign the slot, remove the first game and install the
+   desired game into the first free gap. Reordering the list has no effect.
+3. **Named slots** stores up to five snapshots per save under
+   `/SAVER/Breeze/Slots/<save name>/`. Choose an empty slot to copy the
+   live SD file. Use the D-pad and **A** to enter up to 16 letters, digits,
+   hyphens or underscores. **L** erases and **Start** accepts. An occupied
+   slot offers compare and restore, export, overwrite, rename and permanent
+   deletion. Automatic rotation leaves these slots alone.
+4. **Import from Breeze/Imports** reads raw `.sav` or `.esv` files from
+   `/SAVER/Breeze/Imports/`. Open it once to create the folder if needed.
+   Check the exact game and revision. Size and extension alone cannot
+   establish compatibility. Use **Export live save** or export a selected
+   snapshot. Each export gets a new `/SAVER/Breeze/Exports/SET####/`
+   directory. Bulk export covers recognized live files only. Check the
+   failed count. A stopped export keeps completed copies.
+5. On SD, choose **Install with new name** for a hack or another revision.
+   This option is also on the duplicate-game menu. Breeze keeps the source
+   file, uses your new title in NOR and derives the save and history from
+   that title. Manage the renamed game from NOR. Use **Copy from another
+   live save** for a one-time copy between compatible revisions. The
+   original history stays separate. Reusing an existing name reuses its
+   history. Folder names alone do not separate installs.
+6. **Recovery center** scans live saves, automatic history, New, Previous,
+   Interrupted and Safety. Counts are per file. **Write scan report**
+   creates `/BREEZE/SAVE###.TXT` with paths, sizes, checksums and flags.
+   Open a source folder to compare a candidate against the live file,
+   export it or restore it. **Named slots by game** is a separate browser.
+   The scan excludes manual slots, exports, imports and unfinished `.part`
+   files. A missing NOR match can simply mean a game was removed.
+
+Before a manual transfer replaces different data, Breeze saves and verifies
+the displaced bytes under `/SAVER/Breeze/Safety/` with a numbered suffix.
+These files are retained until you archive or remove them yourself on a
+computer. If verification fails, check free space and inspect Recovery
+before retrying. Damaged destinations up to 128 KiB can be preserved even
+when their length is invalid. Larger files require a computer backup and
+manual inspection. Keep power stable through every write. If a transfer to
+cartridge fails, use the Safety copy to recover the original save range.
+
 ## Browsing and NOR recovery
 
 Each SD part holds up to 256 folders and 512 files, including non-games.
@@ -126,6 +181,55 @@ offers a parts screen for large folders. Names over 99 bytes are skipped.
 The limits screen reports the count. Folder paths must fit in 255 bytes.
 Confirmations show complete paths. Press A for more text when prompted,
 then check the name and extension before confirming.
+
+### Checking installed games
+
+| Goal | Controls |
+| --- | --- |
+| Check one game | On **NOR**, select the game and choose **A > Check reads**. |
+| Check every installed game | Choose **Start > NOR storage > A** when games are present and **Check all** is shown. |
+| Compare a clean GBA install with an SD file | Select the matching filename on **SD**, press **A**, choose **Compare with this SD file** and confirm its full path. |
+| Cancel | Press **B** at any time during a scan. Results cover only completed pages. |
+| Review results | **A** toggles the map and details. **Left/Right** changes games in details. **B** returns. |
+| Save a text report | Press **Start** on the results screen and confirm with **A**. |
+
+Breeze reads each installed 128 KiB page twice, including padding, and
+retries each flagged page once. Scans run independently of **Verify writes**.
+They leave games and saves alone. The SD card is only written if you export
+a report. Breeze remembers a NOR game for startup when you launch it.
+
+New installs keep per-page CRC32 checksums in the NOR catalog sectors.
+They cover the prepared image including patches, emulator data and padding.
+If one checksum copy is damaged, Breeze can use the other valid copy
+without writing to NOR. If two valid copies disagree, verification falls
+back to comparing reads.
+**Matches install CRC** means those checksums agree. With older installs
+or unavailable checksums, **Reads consistent** only means repeated reads
+agreed. Consistently incorrect data can still pass. Installing, removing
+or formatting games with older kernels may discard checksum records.
+
+The SD comparison recreates clean compatibility patches and padding. It
+requires one matching NOR filename, a compatible header and the same
+allocation size. A different revision can cause a mismatch. Add-ons and
+emulated games can use install checksums but cannot be reconstructed from
+the game file alone.
+
+**Reads differed** identifies the first physical NOR byte address and both
+values. **CRC mismatch** indicates a difference from the selected reference.
+The map starts at NOR address `00800000` and runs left to right, then down.
+Each cell covers 128 KiB. Gold marks one flagged attempt and red marks two.
+Untested cells include free space. A flag alone cannot diagnose bad flash.
+
+Reports include filenames, the selected SD path if applicable, build and
+firmware, scan coverage and flagged page addresses. The **First** and
+**Retry** columns show each attempt separately. **R** marks differing
+reads and **C** marks a CRC mismatch. Each page counts once per type of
+problem, even if the same problem occurred twice. Breeze chooses the first
+unused `/BREEZE/NOR001.TXT` through `NOR999.TXT` and verifies it by reading
+it back. A failed export can leave a partial file. Review reports before
+sharing them.
+
+### Catalog recovery
 
 On a catalog error use **Start > NOR storage > Repair NOR catalog**.
 Breeze checks each sealed directory independently. Repair uses the valid
@@ -186,7 +290,7 @@ loader, clock, mapper and save routines work. A damaged or incompatible
 build can still boot to a black screen, crash or corrupt saves. NOR
 verification compares written data with the requested bytes.
 
-### What T13.6 checks
+### What T15.6 checks
 
 All numeric offsets below are hexadecimal unless a byte count is given.
 
@@ -275,7 +379,7 @@ data. Decimal byte 16 is 1 for BIOS or 0 for game. The title at decimal
 byte 32 uses the Sega filename rules above, with `lynxboot.img` for BIOS.
 All other fields are zero. The two records and BIOS add 640 bytes.
 
-## T13.6 library controls
+## T15.6 library controls
 
 | From the browser | Action |
 | --- | --- |
@@ -283,7 +387,7 @@ All other fields are zero. The two records and BIOS add 640 bytes.
 | **L** from SD / **R** from NOR | Go to NOR / return to SD. |
 | **R** from SD | Open Setup. From Setup, **R** opens Help and **L** returns to the library. |
 | **A** / **B** | Open a folder or game menu / go back. |
-| **Start** | Open the library menu for favorites, recently played games, restore, storage, settings and search. |
+| **Start** | Open the library menu for favorites, recently played games, Save Manager, storage, settings and search. |
 | **Select** | Toggle cover art. Inside search, Select has a different role. |
 | **L + Start** on an SD file | Request deletion. Check the full path before confirming. |
 
@@ -339,7 +443,7 @@ installed filter compares filenames across all folders.
 
 ### Preferences and rollback
 
-T13.6 uses the T13.1 through T13.3 preference format and reads T12 and T13
+T15.6 uses the T13.1 through T13.3 preference format and reads T12 and T13
 settings. T13 and earlier cannot read newly saved preferences.
 If T13 had two games with the same order identifier, their original relative
 order is unavailable. Move a game once to save the new, more precise order.

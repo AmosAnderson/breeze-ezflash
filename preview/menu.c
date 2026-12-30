@@ -62,6 +62,7 @@ int __wrap_main(void) {
         unsigned slot=i==0?5:i==1?0:3;
         strcpy(pNorFS[i].filename,names[slot]);
         pNorFS[i].filesize=pFilename_buffer[slot].filesize;
+        pNorFS[i].savemode=0x11;
         pNorFS[i].rompage=64+64*i;
         memset(NOR_FAT_buffer+i*64,255,sizes[slot]*8);
     }

@@ -1,6 +1,6 @@
-# Building and testing Breeze 0.13.6 / T13.6
+# Building and testing Breeze 0.15.6 / T15.6
 
-T13.6 is a development build for Air FW5. For installation and rollback see
+T15.6 is a development build for Air FW5. For installation and rollback see
 the [card guide](../EMULATORS.md#installing-and-updating). The desktop tests
 exercise simulated storage. Hardware validation is still pending.
 
@@ -40,7 +40,7 @@ python preview/build.py art-test
 python preview/test_art.py
 ```
 
-Open `build/Breeze-T13.6.gba` in mGBA for a flat sample library with
+Open `build/Breeze-T15.6.gba` in mGBA for a flat sample library with
 in-memory settings and simulated game actions. Select toggles sample
 artwork. The nested-folder tests need both the preview and the separate
 `art-test` build. They use a synthetic FAT16 volume and the production
@@ -73,9 +73,9 @@ python preview/test_profiles.py
 
 | Profile | Emulated systems | Package directory |
 | --- | --- | --- |
-| `--b1` | NES, GB and GBC | `build/Breeze-T13.6-B1/` |
-| `--s8` | B1 plus Game Gear and Master System | `build/Breeze-T13.6-S8/` |
-| Default or `--lynx` | S8 plus Atari Lynx | `build/Breeze-0.13.6-T13.6/` |
+| `--b1` | NES, GB and GBC | `build/Breeze-T15.6-B1/` |
+| `--s8` | B1 plus Game Gear and Master System | `build/Breeze-T15.6-S8/` |
+| Default or `--lynx` | S8 plus Atari Lynx | `build/Breeze-0.15.6-T15.6/` |
 
 All profiles support native GBA. Copy only `ezairkernel.bin` to the card
 root for a kernel update. Supply emulator files separately in `/BREEZE/EMU/`.
@@ -110,6 +110,21 @@ paging. The settings cases cover legacy reads, failed writes, colliding
 primary order IDs, readback and reload. NOR tests check that sorting and
 moving a row preserve the selected game.
 
+## Save regression coverage
+
+The save fixture uses real FatFs with a synthetic FAT16 image and simulated
+cartridge banks. It checks pending markers, both transfer directions,
+verified displacement, rename failure, stale previews, five slots,
+independent histories, damaged lengths and create-new exports. The browser
+fixture also scans and exports without installed games.
+
+For an Air FW5 hardware pass, back up the complete card and use disposable
+saves. Compare computer checksums for 512 B, 8 KiB, 32 KiB, 64 KiB and
+128 KiB saves. Check both banks, the B badge after sorting, cancellation,
+power cycles after successful writes, full-card refusal, and recovery
+after removing a test game. Verify that original files and unrelated
+slots are unchanged. Avoid interrupting writes on a card with real progress.
+
 ## UI and graphics
 
 The UI checks exercise failed writes to all three settings rows, a later
@@ -120,7 +135,7 @@ use synthetic ROM data to check stack initialization, IRQ row selection
 and the reset shortcut with both initial BIOS boot selector values.
 
 The accent test compares all pixels across ten screens in each theme.
-It also captures build/Accents-T13.6.png from mGBA. The columns show Lagoon,
+It also captures build/Accents-T15.6.png from mGBA. The columns show Lagoon,
 Mint and Sunrise from left to right. The header strips and paired
 highlight colors come from theme.py. The splash appears before settings
 load from the SD card and keeps the original Lagoon colors.
@@ -138,7 +153,7 @@ with the license in ../Terminus-OFL.txt. File paths still use FatFs CP936.
 
 ## External emulator loader
 
-The [T13.6 guide](../EMULATORS.md) covers the filenames, GBA header contract,
+The [T15.6 guide](../EMULATORS.md) covers the filenames, GBA header contract,
 byte layouts, game limits, save paths and legacy PocketNES RTC behavior.
 Game Gear and Master System share s8gba.gba. The game extension
 selects the mode flag. The checker identifies known public binaries by
@@ -171,10 +186,10 @@ installer. The game opens relative to the current SD folder.
 
 ### Catalog recovery
 
-T13.6 uses the same two 128 KiB sectors. The directory at 0x7A0000 and
+T15.6 uses the same two 128 KiB sectors. The directory at 0x7A0000 and
 960-byte map at 0x7E0000 keep their FW5 offsets. The map now precedes a
-second directory. Each directory ends with its CRC32 and a format marker
-written last. The verified mirror is committed first, followed by any
+second directory. The existing directory CRC32 and format marker precede
+the optional checksum trailer. The verified mirror is committed first, followed by any
 first-page mode change and the primary directory. Recovery prefers the
 committed mirror. Deletion and format commit removal before erasing data.
 Legacy directories are read without conversion until a catalog write.
@@ -185,6 +200,22 @@ repair. A stale Mode B setting by itself requires only a settings write.
 Only the `nor-test` build defines `BREEZE_NOR_TEST` for the NOR test hooks.
 The NOR suite tests interrupted writes, CRC failures, stale Mode B settings,
 map reconstruction, invalid headers and rejection of inconsistent records.
+For **Check reads**, the fixture tracks bank switches, injects differences
+between passes and checks cancellation, address bounds and interrupt state.
+The browser suite scans the second of two similarly named entries and
+checks for SD writes. The linker symbol check guards against the compiler
+inlining the page reader or recovery header probe into ROM. The desktop
+preview simulates progress. The production browser fixture tests six short
+B presses at different offsets during scanning.
+The optional BZR1 trailer in each sealed catalog contains the directory
+CRC32, 960 page CRC32 values, 120 bytes of validity bits, a trailer CRC32
+and the magic word. Each copy must match the authoritative directory.
+One valid copy suffices. Two conflicting valid copies disable verification.
+Tests cover interrupted writes in either trailer, mixed retry failures, stale bindings,
+missing pages, damaged or torn records, deletion, CRC failures on stable
+reads, clean SD comparison and verified report export. On FW5, test a
+power cycle after both native and emulator installs, compare with the same
+SD source, remove and reuse a gap, then inspect a library report.
 The native NOR fixture substitutes flash operations in its test object
 only, including interrupted format, retry and reuse of a nonblank gap.
 Scripted reads exercise the same FlashReady loop with a shorter timeout.
@@ -207,6 +238,9 @@ For reproducible tests, use the [public files](../EMULATORS.md#building-or-sourc
 in a local folder with the card filenames. The tests assume the reference
 file sizes and PocketNES startup timing. The full
 suite uses all four emulators and supplies a synthetic Lynx BIOS.
+Use `--loader-only` to skip the two PocketNES playback tests when using
+synthetic emulator fixtures. The loader tests compare every captured page
+checksum against the independently built image.
 
 ```powershell
 $emu = "../SD-CARD/BREEZE/EMU"

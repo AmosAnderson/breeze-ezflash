@@ -44,7 +44,7 @@ rom=Path('build/save-test.gba').read_bytes().ljust(0x100000,bytes([255]))+card
 buf=create_string_buffer(rom)
 assert dll.retro_load_game(byref(Info(b'save.gba',addressof(buf),len(rom),None)))
 result_addr=dll.retro_get_memory_data(3)+0x14000
-for i in range(5000):
+for i in range(15000):
  dll.retro_run()
  if c_uint32.from_address(result_addr).value==0x53415645:break
 result,step,allocated,line=struct.unpack('<IIII',string_at(result_addr,16))

@@ -204,12 +204,50 @@ static u32 invalid_catalog(const char *reason)
     return 0;
 }
 
-// The FW5 prefixes remain unchanged. Each existing 128 KiB erase sector
-// has room for a directory and a trailing checksum/commit word.
+// Optional trailer after the original sealed FW5 directory. Never derive
+// reference values from NOR. One bit per physical page marks known CRCs.
+#define REFS_V1 0x31525a42u
+typedef struct {
+    u32 directory;
+    u32 pages[NOR_FAT_SIZE];
+    u8 known[NOR_FAT_SIZE/8];
+    u32 checksum,magic;
+} References;
+static References refs EWRAM_BSS;
+// Catalog validation finishes before either installer prepares page CRCs.
+static union {
+    References mirror;
+    u32 prepared[512]; // 64 MiB maximum native image
+} scratch EWRAM_BSS;
+
+void NorInstallPage(u32 offset) {
+    scratch.prepared[offset>>17]=crc32(pReadCache,MAX_pReadCache_size);
+}
+void NorFinishReference(u32 index) {
+    unsigned first=pNorFS[index].rompage-(First_game_address>>17);
+    unsigned count=pNorFS[index].filesize>>17;
+    if(first>=NOR_FAT_SIZE || count>NOR_FAT_SIZE-first || count>512)return;
+    for(unsigned i=0;i<count;i++) {
+        unsigned p=first+i;
+        refs.pages[p]=scratch.prepared[i];
+        refs.known[p/8]|=1u<<(p%8);
+    }
+}
+const u32 *NorReference(u32 index) {
+    if(nor_error || index>=game_total_NOR || index>=MAX_NOR)return NULL;
+    unsigned first=pNorFS[index].rompage-(First_game_address>>17);
+    unsigned count=pNorFS[index].filesize>>17;
+    if(first>=NOR_FAT_SIZE || !count || count>NOR_FAT_SIZE-first)return NULL;
+    for(unsigned p=first;p<first+count;p++)
+        if(!(refs.known[p/8]&(1u<<(p%8))))return NULL;
+    return refs.pages+first;
+}
+
 typedef struct {
     FM_NOR_FS entries[MAX_NOR];
     u32 checksum;
     u32 magic;
+    References reference;
 } Catalog;
 typedef struct {
     u8 map[NOR_FAT_SIZE];
@@ -219,6 +257,24 @@ _Static_assert(sizeof(Journal)<=0x20000 && offsetof(Journal,copy)==NOR_FAT_SIZE,
 #define CATALOG_V1 0x31435a42u
 #define PRIMARY ((const volatile Catalog *)(FlashBase_S98+NOR_info_offset))
 #define MIRROR ((const volatile Journal *)(FlashBase_S98+NOR_FAT_offset))
+
+static int loadRefs(References *r,const volatile References *flash,u32 directory) {
+    if(flash->magic!=REFS_V1)return 0;
+    for(unsigned i=0;i<sizeof *r/2;i++)
+        ((u16*)r)[i]=((const vu16*)flash)[i];
+    return r->magic==REFS_V1 && r->directory==directory &&
+           r->checksum==crc32((u8*)r,offsetof(References,checksum));
+}
+
+// The FW5 directory seal precedes the optional trailer. A torn trailer
+// must not discard the other copy or trigger a write while browsing.
+static void readRefs(u32 directory,int usePrimary,int useMirror) {
+    int primary=usePrimary && loadRefs(&refs,&PRIMARY->reference,directory);
+    int mirror=useMirror && loadRefs(&scratch.mirror,&MIRROR->copy.reference,directory);
+    if(!primary && mirror)refs=scratch.mirror;
+    else if(!primary || (mirror && memcmp(&refs,&scratch.mirror,sizeof refs)))
+        memset(&refs,0,sizeof refs);
+}
 
 static u16 firstMode(void)
 {
@@ -262,6 +318,14 @@ int CommitCatalog(void)
     memcpy(j->copy.entries,pNorFS,sizeof pNorFS);
     j->copy.checksum=crc32((u8*)pNorFS,sizeof pNorFS);
     j->copy.magic=CATALOG_V1;
+    for(unsigned p=0;p<NOR_FAT_SIZE;p++)if(!NOR_FAT_buffer[p]){
+        refs.known[p/8]&=~(1u<<(p%8));
+        refs.pages[p]=0;
+    }
+    refs.directory=j->copy.checksum;
+    refs.checksum=crc32((u8*)&refs,offsetof(References,checksum));
+    refs.magic=REFS_V1;
+    j->copy.reference=refs;
     return Save_info_2_NOR(NOR_FAT_offset,(u16*)j,sizeof *j) && syncMode() &&
            Save_info_2_NOR(NOR_info_offset,(u16*)&j->copy,sizeof j->copy);
 }
@@ -313,6 +377,7 @@ static int parseCatalog(int rebuild,int legacy)
 
 u32 Check_NOR_flash(void)
 {
+    memset(&refs,0,sizeof refs);
     Read_NORgame_info();
     Read_NOR_FAT_info();
     int sealed=PRIMARY->magic==CATALOG_V1 || MIRROR->copy.magic==CATALOG_V1;
@@ -321,6 +386,7 @@ u32 Check_NOR_flash(void)
         if(PRIMARY->magic!=CATALOG_V1 || PRIMARY->checksum!=sum ||
            !sameCatalog(&MIRROR->copy,pNorFS,sum))
             return invalid_catalog("NOR recovery needed");
+        readRefs(sum,1,1);
     }
     if(!parseCatalog(0,!sealed)) return 0;
     int owner=game_total_NOR && pNorFS[0].rompage==(First_game_address>>17);
@@ -329,7 +395,7 @@ u32 Check_NOR_flash(void)
     return 1;
 }
 
-static int IWRAM_CODE headerPresent(u32 address)
+static int IWRAM_CODE __attribute__((noinline,noclone)) headerPresent(u32 address)
 {
     u16 ime=REG_IME;
     REG_IME=0;
@@ -383,7 +449,13 @@ int RepairCatalog(void)
     for(unsigned i=0;i<game_total_NOR;i++)
         if(!headerPresent((u32)pNorFS[i].rompage<<17)) return 0;
     int mapChanged=memcmp(j->map,NOR_FAT_buffer,NOR_FAT_SIZE)!=0;
-    if(legacy) return mapChanged ? CommitCatalog() : syncMode();
+    if(legacy) {
+        memset(&refs,0,sizeof refs);
+        return mapChanged ? CommitCatalog() : syncMode();
+    }
+    readRefs(j->copy.checksum,primary,mirror);
+    if(refs.magic==REFS_V1)j->copy.reference=refs;
+    else if(!mirror || !primary)memset(&j->copy.reference,0xff,sizeof refs);
     if(!syncMode()) return 0;
     if(!primary && !Save_info_2_NOR(NOR_info_offset,(u16*)&j->copy,sizeof j->copy))
         return 0;
@@ -479,7 +551,7 @@ u32 IWRAM_CODE Loadfile2NOR(TCHAR *filename, u32 NORaddress,u16 have_patch,u8 SA
 		tmpNorFS.savemode = SAVEMODE;
 		tmpNorFS.reserved1 = 0;//is_EMU;
 		
-		sprintf(tmpNorFS.filename,"%s",filename);
+		strcpy(tmpNorFS.filename,bzInstallName(filename));
 		dmaCopy(&tmpNorFS,&pNorFS[game_total_NOR], sizeof(FM_NOR_FS));
  		//DEBUG_printf("44");
 		Clear(60,160-15,120,15,gl_color_cheat_black,1);	
@@ -515,6 +587,7 @@ u32 IWRAM_CODE Loadfile2NOR(TCHAR *filename, u32 NORaddress,u16 have_patch,u8 SA
 			else{
 				GBApatch_Cleanrom_NOR((u32*)pReadCache,blocknum);
 			}
+            NorInstallPage(blocknum);
             if(!Block_Erase(blocknum+Write2Addr) ||
                !WriteFlash_with64word(blocknum+Write2Addr,pReadCache,0x20000)) {
                 f_close(&gfile);
@@ -529,12 +602,12 @@ u32 IWRAM_CODE Loadfile2NOR(TCHAR *filename, u32 NORaddress,u16 have_patch,u8 SA
         // allocation. Expose erased bytes throughout the advertised size.
         if(blocknum<fileneedsize) {
             if(!Block_Erase(Write2Addr+blocknum)) return 4;
-            if(bzVerify()) {
-                memset(pReadCache,0xff,0x20000);
-                if(!bzCompareBlock(Write2Addr+blocknum,pReadCache)) return 4;
-            }
+            memset(pReadCache,0xff,0x20000);
+            NorInstallPage(blocknum);
+            if(bzVerify() && !bzCompareBlock(Write2Addr+blocknum,pReadCache)) return 4;
         }
         bzWriteProgress(writeSize,writeSize);
+        NorFinishReference(game_total_NOR);
         return CommitCatalog() ? 0 : 4;
 	}		
 	else
@@ -544,6 +617,98 @@ u32 IWRAM_CODE Loadfile2NOR(TCHAR *filename, u32 NORaddress,u16 have_patch,u8 SA
 	}
 }
 //-----------------------------------------------------------
+
+// Read a page twice through separate mappings. Only RAM-resident code
+// may execute while mapped. Never call the UI or the installer here.
+// A section attribute alone lets GCC inline this loop into ROM.
+static int IWRAM_CODE __attribute__((noinline,noclone))
+checkNorPage(u32 address,NorReadReport *r)
+{
+    const volatile u16 *rom=(const volatile u16 *)(FlashBase_S98+(address&0x7fffff));
+    u16 *cache=(u16 *)pReadCache;
+    u16 bank=gl_currentpage+((address>>23)<<12);
+    u16 ime=REG_IME;
+    REG_IME=0;
+    SetRompage_MODE(bank,SYSTEM_MODE_OS);
+    int differs=0;
+    // Read the keypad directly while mapped. All exits restore the kernel
+    // bank before enabling IRQs or returning to ROM code.
+    for(u32 i=0;i<MAX_pReadCache_size/2;) {
+        if(!(REG_KEYINPUT&KEY_B)){differs=-1;goto restore;}
+        for(u32 end=i+2048;i<end;i++)cache[i]=rom[i];
+    }
+    SetRompage_MODE(gl_currentpage,SYSTEM_MODE_OS);
+    REG_IME=ime;
+
+    REG_IME=0;
+    SetRompage_MODE(bank,SYSTEM_MODE_OS);
+    for(u32 i=0;i<MAX_pReadCache_size/2;) {
+        if(!(REG_KEYINPUT&KEY_B)){differs=-1;goto restore;}
+        for(u32 end=i+2048;i<end;i++) {
+            u16 a=cache[i],b=rom[i];
+            if(a==b || differs)continue;
+            differs=1;
+            if(!r->different) {
+                unsigned high=(u8)a==(u8)b;
+                r->firstAddress=address+2*i+high;
+                r->firstValue=a>>(8*high);
+                r->secondValue=b>>(8*high);
+            }
+        }
+    }
+restore:
+    SetRompage_MODE(gl_currentpage,SYSTEM_MODE_OS);
+    REG_IME=ime;
+    return differs;
+}
+
+NorReadStatus CheckNorReads(u32 index,NorReadReport *r,int (*cancel)(const NorReadReport *),
+                            const u32 *expected,u8 *map)
+{
+    *r=(NorReadReport){0};
+    // The browser has already validated the directory and allocation map.
+    // Check page numbers before shifting so a corrupt u16 cannot wrap.
+    if(nor_error || game_total_NOR>MAX_NOR || index>=game_total_NOR)return READ_INVALID;
+    u32 page=pNorFS[index].rompage,size=pNorFS[index].filesize;
+    if(page<(First_game_address>>17) || page>=(NOR_end_address>>17) ||
+       (page&1) || !size || (size&0x3ffff) ||
+       size>NOR_end_address-(page<<17))return READ_INVALID;
+    r->total=size>>17;
+    for(;r->checked<r->total;r->checked++) {
+        if(cancel(r))return READ_CANCELLED;
+        u32 address=(page+r->checked)<<17;
+        unsigned flags=PAGE_READ|(expected?PAGE_VERIFIED:0);
+        // Publish only complete pages. Keep both attempts in the map, but
+        // count a page at most once per failure type in the game summary.
+        NorReadReport next=*r;
+        for(unsigned retry=0;retry<2;retry++) {
+            int differs=checkNorPage(address,&next);
+            if(differs<0)return READ_CANCELLED;
+            if(differs) {
+                flags|=retry?RETRY_DIFFERENT:PAGE_DIFFERENT;
+                next.different=r->different+1;
+            }
+            if(expected) {
+                u32 got;
+                if(!scanPageCRC(&got))return READ_CANCELLED;
+                if(got!=expected[r->checked]) {
+                    flags|=retry?RETRY_MISMATCH:PAGE_MISMATCH;
+                    if(!next.mismatched) {
+                        next.firstMismatch=address;
+                        next.expected=expected[r->checked];
+                        next.observed=got;
+                    }
+                    next.mismatched=r->mismatched+1;
+                }
+            }
+            if(!(flags&(PAGE_DIFFERENT|PAGE_MISMATCH)))break;
+        }
+        if(flags&PAGE_REPEAT)next.repeated++;
+        *r=next;
+        if(map)map[page+r->checked-(First_game_address>>17)]=flags;
+    }
+    return READ_COMPLETE;
+}
 
 // Only RAM-resident functions may execute while the game bank is mapped.
 int IWRAM_CODE bzCompareBlock(u32 address,const u8 *buffer)

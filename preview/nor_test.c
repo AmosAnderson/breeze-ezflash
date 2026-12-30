@@ -76,6 +76,7 @@ static u32 flashTest(void) {
 // writes in RAM. Failures must stop before touching the next sector.
 static unsigned writes,mode,failAt,badWrite;
 static u32 committedMap,committedSum;
+static u32 recoveredCRC;
 static int testing;
 extern u16 __real_Read_SET_info(u32);
 u16 __wrap_Read_SET_info(u32 i){
@@ -96,7 +97,12 @@ int __wrap_Save_info_2_NOR(u32 offset,u16 *data,u32 n) {
     }
     u32 *footer=(u32*)((u8*)data+sizeof pNorFS);
     committedSum=footer[0];
-    if(n!=sizeof pNorFS+8 || footer[0]!=crc32((u8*)data,sizeof pNorFS) ||
+    u32 *refs=footer+2;
+    if(recoveredCRC && (refs[2]!=recoveredCRC || (refs[961]&3)!=3))badWrite=1;
+    if(n!=sizeof pNorFS+8+3972 ||
+       (refs[992]!=0xffffffff && (refs[0]!=footer[0] ||
+        refs[992]!=0x31525a42 || refs[991]!=crc32((u8*)refs,3964))) ||
+       footer[0]!=crc32((u8*)data,sizeof pNorFS) ||
        footer[1]!=0x31435a42 || (id==3 && offset!=NOR_info_offset)) badWrite=1;
     writes=writes*10+id;
     return failAt!=id;
@@ -167,6 +173,101 @@ int WriteFlash_with64word(u32 address,u8 *data,u32 size) {
     return 1;
 }
 
+// mGBA exposes one fixed ROM window. Observe the actual map/restore
+// sequence and perturb the first sample before the second pass.
+static int scanning,wrongBank;
+static unsigned maps,firstPage,flipPages,cancelAt,expectedIme,activePage;
+extern u32 gl_currentpage;
+extern void __real_SetRompage_MODE(u16,u16);
+void __wrap_SetRompage_MODE(u16 bank,u16 mode) {
+    if(!scanning) { __real_SetRompage_MODE(bank,mode); return; }
+    unsigned page=firstPage+activePage;
+    u16 expected=gl_currentpage+((maps&1)?0:(page>>6)<<12);
+    if(REG_IME || mode!=SYSTEM_MODE_OS || bank!=expected)wrongBank=1;
+    if(maps%4==2 && (flipPages & (1u<<(maps/4)))) {
+        pReadCache[0x1fffd]^=0x42;
+        pReadCache[0x1ffff]^=1;
+    }
+    maps++;
+}
+static int stopScan(const NorReadReport *r) {
+    if(REG_IME!=expectedIme || maps%4)wrongBank=1;
+    activePage=r->checked;
+    return r->checked==cancelAt;
+}
+static u32 scanTest(void) {
+    NorReadReport r;
+    NorFailure before=norFailure;
+    unsigned previous=writes,eraseCount=erased,programCount=programmed;
+    game_total_NOR=2;
+    strcpy(pNorFS[0].filename,"Same.gba");
+    strcpy(pNorFS[1].filename,"Same.gba");
+    pNorFS[0].rompage=64;
+    pNorFS[0].filesize=0x40000;
+    scanning=1;
+    nor_error="Bad catalog";
+    if(CheckNorReads(0,&r,stopScan,NULL,NULL)!=READ_INVALID)return __LINE__;
+    nor_error=NULL;
+    if(CheckNorReads(2,&r,stopScan,NULL,NULL)!=READ_INVALID)return __LINE__;
+    const u32 invalid[][2]={{62,0x40000},{65,0x40000},{64,0},{64,0x20000},
+        {1022,0x80000},{0x8040,0x40000},{64,0xfffc0000}};
+    for(unsigned i=0;i<sizeof invalid/sizeof *invalid;i++) {
+        pNorFS[1].rompage=invalid[i][0];
+        pNorFS[1].filesize=invalid[i][1];
+        if(CheckNorReads(1,&r,stopScan,NULL,NULL)!=READ_INVALID || maps || r.checked)return __LINE__;
+    }
+    u16 saved=REG_IME;
+    // First allocation, cross 8 MiB, final allocation and partial check.
+    const unsigned cases[][4]={{64,2,0,2},{126,4,10,4},{1022,2,6,2},{64,2,1,1}};
+    for(unsigned i=0;i<4;i++) {
+        maps=0;
+        firstPage=pNorFS[1].rompage=cases[i][0];
+        pNorFS[1].filesize=cases[i][1]<<17;
+        flipPages=cases[i][2];
+        cancelAt=cases[i][3];
+        expectedIme=i&1;
+        REG_IME=expectedIme;
+        NorReadStatus result=CheckNorReads(i?1:0,&r,stopScan,NULL,NULL);
+        if(result!=(i==3?READ_CANCELLED:READ_COMPLETE) || wrongBank ||
+           REG_IME!=expectedIme || maps!=4*(cancelAt+r.different) || r.checked!=cancelAt ||
+           r.repeated!=(i==2) ||
+           r.total!=cases[i][1] || r.different!=(i==1?2:!!flipPages))return __LINE__;
+        if(flipPages && (r.firstAddress!=((firstPage+(i!=3))<<17)+0x1fffd ||
+                         (r.firstValue^r.secondValue)!=0x42))return __LINE__;
+    }
+    maps=flipPages=0;
+    cancelAt=2;
+    u32 sums[]={crc32((u8*)FlashBase_S98,0x20000),crc32((u8*)FlashBase_S98+0x20000,0x20000)^1};
+    u8 map[2]={0};
+    if(CheckNorReads(0,&r,stopScan,sums,map)!=READ_COMPLETE || maps!=12 ||
+       r.different || r.mismatched!=1 || r.repeated!=1 || r.firstMismatch!=0x820000 ||
+       r.expected!=sums[1] || r.observed!=(sums[1]^1) || wrongBank ||
+       map[0]!=(PAGE_READ|PAGE_VERIFIED) ||
+       map[1]!=(PAGE_READ|PAGE_VERIFIED|PAGE_MISMATCH|RETRY_MISMATCH))return __LINE__;
+    // Alternate a stable, wrong page and an unstable pair whose first
+    // sample matches the reference. Each type must survive either order.
+    memcpy(pReadCache,(void*)FlashBase_S98,0x20000);
+    pReadCache[0x1fffd]^=0x42;
+    pReadCache[0x1ffff]^=1;
+    sums[0]=crc32(pReadCache,0x20000);
+    sums[1]^=1;
+    for(unsigned second=0;second<2;second++) {
+        maps=0;
+        flipPages=1u<<second;
+        unsigned flags=second?(PAGE_MISMATCH|RETRY_DIFFERENT):(PAGE_DIFFERENT|RETRY_MISMATCH);
+        if(CheckNorReads(0,&r,stopScan,sums,map)!=READ_COMPLETE || maps!=12 ||
+           r.mismatched!=1 || r.different!=1 || r.repeated!=1 || r.firstMismatch!=0x800000 ||
+           r.expected!=sums[0] || r.observed!=crc32((u8*)FlashBase_S98,0x20000) ||
+           r.firstAddress!=0x81fffd || map[0]!=(PAGE_READ|PAGE_VERIFIED|flags) ||
+           map[1]!=(PAGE_READ|PAGE_VERIFIED) || wrongBank)return __LINE__;
+    }
+    REG_IME=saved;
+    scanning=0;
+    if(previous!=writes || erased!=eraseCount || programmed!=programCount ||
+       memcmp(&before,&norFailure,sizeof before))return __LINE__;
+    return 0;
+}
+
 static u32 nativeTest(void) {
     int stuck=*(vu16*)(FlashBase_S98+0x3fffe)!=0xffff;
     mode=0;
@@ -178,6 +279,21 @@ static u32 nativeTest(void) {
         u32 code=Loadfile2NOR("GAME.GBA",0,0,0);
         if(code!=(fail?4:0) || writes!=(fail?0:13) || badWrite) return __LINE__;
         if(erased!=2 || programmed!=1 || pNorFS[0].filesize!=0x40000) return __LINE__;
+        if(!fail) {
+            game_total_NOR=1;
+            const u32 *ref=NorReference(0);
+            memset(pReadCache,0xff,0x20000);
+            if(!ref || ref[0]!=crc32((u8*)FlashBase_S98,0x20000) ||
+               ref[1]!=crc32(pReadCache,0x20000))return __LINE__;
+            // A replacement at the same address cannot inherit these CRCs.
+            memset(NOR_FAT_buffer,0,NOR_FAT_SIZE);
+            memset(pNorFS,0,sizeof pNorFS);
+            if(!CommitCatalog())return __LINE__;
+            pNorFS[0].rompage=64;
+            pNorFS[0].filesize=0x40000;
+            if(NorReference(0))return __LINE__;
+            game_total_NOR=0;
+        }
         if(!i && stuck) {
             if(norFailure.operation!=NOR_VERIFY || norFailure.offset!=First_game_address+0x3fffe ||
                norFailure.expected!=0xffff || norFailure.observed!=0x7fff) return __LINE__;
@@ -316,6 +432,8 @@ int __wrap_main(void)
     result[2] = game_total_NOR;
     result[3] = Find_NOR_space(0x40000);
     result[4] = pNorFS[0].rompage;
+    const u32 *ref=NorReference(0);
+    result[20]=ref?ref[1]:0;
     for (unsigned i=0; i<512; ++i)
         if (SET_info_buffer[i] != 0xa5a5) for (;;) {}
     memset(pReadCache,0xff,0x20000);
@@ -336,10 +454,28 @@ int __wrap_main(void)
     result[13]=committedMap;
     result[14]=committedSum;
     result[15]=crc32(NOR_FAT_buffer,NOR_FAT_SIZE);
+    if(result[20]) {
+        // A later installation reuses the mirror scratch area. Both writes
+        // must still include the original game's recovered checksum.
+        recoveredCRC=result[20];
+        pNorFS[1]=pNorFS[0];
+        strcpy(pNorFS[1].filename,"Next.gba");
+        pNorFS[1].rompage=result[3]>>17;
+        NorInstallPage(0);
+        NorInstallPage(0x20000);
+        NorFinishReference(1);
+        if(!CommitCatalog() || writes!=13 || badWrite) {
+            result[11]=__LINE__;
+            result[0]=0x54455354;
+            for(;;){}
+        }
+        writes=recoveredCRC=0;
+    }
     result[16]=allocatorTest();
     result[11]=commitTest();
     result[17]=valid && !result[2] ? nativeTest() : 0;
     result[18]=flashTest();
+    result[19]=valid && !result[2] ? scanTest() : 0;
     result[0] = 0x54455354;
     for (;;) {}
 }

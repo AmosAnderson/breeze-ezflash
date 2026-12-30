@@ -48,7 +48,7 @@ spec.write_text(f"*link:\n+ -T {(crt/'gba_cart.ld').as_posix()} --gc-sections\n\
 if preview:
  objs += [P('preview/menu.c')]+['-Wl,--wrap='+f for f in 'main Load_Thumbnail rtc_get rtc_enable rtc_disenable rtc_set Read_SET_info Save_SET_info'.split()]
 if nor_test:
- wraps = 'main Read_SET_info Read_S98NOR_ID Save_info_2_NOR Save_SET_info'
+ wraps = 'main Read_SET_info Read_S98NOR_ID Save_info_2_NOR Save_SET_info SetRompage_MODE'
  wraps += ' f_open f_read f_lseek f_close bzVerify bzNotice keysDown keysHeld'
  objs += [P('preview/nor_test.c')]+['-Wl,--wrap='+f for f in wraps.split()]
 if save_test:
@@ -62,6 +62,11 @@ elf=out/('emu-test.elf' if emu_test else 'art-test.elf' if art_test else 'save-t
 run(gcc,*[f for f in flags if f != '-fstack-usage'],out/'heap.c','-Wl,--defsym=end=__end__','-specs='+str(spec),'-specs=nosys.specs','-Wl,-Map,'+str(elf.with_suffix('.map')),*objs,'-o',elf)
 symbols = run(gcc.replace('gcc.exe','nm.exe'),elf).splitlines()
 addresses = {r[2]:int(r[0],16) for line in symbols if len(r:=line.split())==3}
+for caller,reader in [('CheckNorReads','checkNorPage'),('RepairCatalog','headerPresent')]:
+ if caller not in addresses: continue
+ for name in (reader,'SetRompage_MODE'):
+  if not 0x03000000 <= addresses.get(name,0) < 0x03008000:
+   raise SystemExit(f'{name} must run from IWRAM while NOR is mapped')
 free = addresses['__eheap_end'] - addresses['__eheap_start']
 stack = addresses['__sp_usr'] - addresses['__iheap_start']
 print(f'EWRAM spare {free} bytes, IWRAM stack space {stack} bytes')
@@ -75,10 +80,10 @@ print(run(gcc.replace('gcc.exe','size.exe'),elf))
 
 if preview:
  data=bytearray((out/'demo.gba').read_bytes())
- data[0xa0:0xb0]=b'BREEZE T13.6' + b'APVE'
+ data[0xa0:0xb0]=b'BREEZE T15.6' + b'APVE'
  data[0xbd]=(-sum(data[0xa0:0xbd])-25)&255
  from theme import resource
  image=resource(P('image.bin').read_bytes())
  assert len(data)<0x100000
  data=data.ljust(0x100000,b'\xff')+bytes(0x2648)+image[0x2648:0x94450]
- P('build/Breeze-T13.6.gba').write_bytes(data)
+ P('build/Breeze-T15.6.gba').write_bytes(data)

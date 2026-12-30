@@ -9,6 +9,31 @@ This log includes local builds as well as [published releases](https://github.co
 For the current version, see [installation and rollback](EMULATORS.md#installing-and-updating)
 and the [test guide](preview/README.md).
 
+## 0.15.6 / T15.6 (unreleased)
+
+- Add read-only save health and Mode B comparisons with guided transfers.
+- Keep five named manual slots per game alongside three rotating backups.
+- Import raw saves, export individual files or all live saves, and verify
+  displaced data in Safety before manual replacements.
+- Install under a separate title and optionally copy compatible progress.
+- Browse recovery files without a NOR installation and export scan reports.
+- Validate on synthetic FAT16 storage and mGBA. Physical FW5 tests remain pending.
+
+## 0.14.0 / T14.0 (unreleased)
+
+- Add read-only NOR checks for one game or the full library, a physical
+  page map and optional text reports with separate first and retry results.
+- Record per-page CRC32 values for new native and emulated installs.
+  Compare clean GBA installs against a selected SD file. Older installs
+  can still be checked for inconsistent reads.
+- Keep the original FW5 directory layout and append a checksum trailer to
+  both catalog copies. Use a surviving valid trailer after a partial write.
+  Fall back to read consistency when valid references disagree.
+- Keep the recovery header probe and scanner in internal RAM. Check the
+  keypad during reads and checksumming so short B presses can cancel a scan.
+- Remember the last NOR title on launch to avoid SD writes during checks.
+  Physical FW5 validation is pending.
+
 ## 0.13.6 / T13.6 (unreleased)
 
 - Use external PocketNES, Jagoomba Color, S8GBA and LodjurGBA cartridge

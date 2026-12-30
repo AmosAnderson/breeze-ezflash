@@ -2,7 +2,7 @@
 
 *Modified by Breeze contributors from the EZ-FLASH Air 1.06 README (`ceab997`).*
 
-**Breeze 0.13.6 / T13.6** is the development build for EZ-FLASH Air cartridges
+**Breeze 0.15.6 / T15.6** is the development build for EZ-FLASH Air cartridges
 already on **FW5**. Breeze installs games from microSD to the cartridge's
 NOR flash, manages saves and lets you search your library. The kernel leaves
 the FPGA unchanged. Testing on physical hardware is pending.
@@ -12,7 +12,8 @@ the FPGA unchanged. Testing on physical hardware is pending.
 [Card setup and upgrades](EMULATORS.md#installing-and-updating) |
 [Save recovery](EMULATORS.md#save-migration-and-recovery) |
 [Build and test](preview/README.md) |
-[Changelog](CHANGELOG.md) | [Third-party notices](THIRD_PARTY_NOTICES.md)
+[Changelog](CHANGELOG.md) | [Third-party notices](THIRD_PARTY_NOTICES.md) |
+[Proposed enhancements and NOR diagnostics plan](docs/ROADMAP.md)
 
 ## Screenshots
 
@@ -54,7 +55,7 @@ games by system, region or any other scheme. **Select** on a result shows
 the full path. **A** locates the file. Press **B** immediately afterward
 to return to the same recursive results. **B** also cancels a running scan.
 
-See [library controls](EMULATORS.md#t136-library-controls) for filters,
+See [library controls](EMULATORS.md#t156-library-controls) for filters,
 search limits, NOR sorting, favorites and startup options.
 
 ## Install or upgrade
@@ -66,7 +67,7 @@ search limits, NOR sorting, favorites and startup options.
    the [required files](#emulators) before installing new games.
 3. Safely eject the card. With power off, insert it and select Mode A.
    Hold **R** during power-on, confirm with **A** and keep power stable
-   until the update finishes. Check Help for **Breeze 0.13.6 / T13.6**
+   until the update finishes. Check Help for **Breeze 0.15.6 / T15.6**
    and **FW5**.
 4. On SD, select an extracted game and press **A** to install it. Leave
    **Verify writes** enabled. Press **L** for NOR and choose **Play game**.
@@ -74,7 +75,8 @@ search limits, NOR sorting, favorites and startup options.
 
 **Use unique filenames.** Two files with the same name in different folders
 can appear separately in search while sharing an installed-game match and
-save. Give different builds distinct names before installation.
+save. Use **Start > Save manager > Install with new name** to keep
+different builds separate without renaming the source files.
 
 ## Emulators
 
@@ -100,7 +102,7 @@ use a new game filename when testing a different version.
 Stock Air already installed games from SD to NOR, ran native GBA games,
 included NES and Game Boy emulation, and supported artwork, cheats, reset,
 the clock and Mode B. The following changes cover the full Breeze build
-through T13.6. The [changelog](CHANGELOG.md) tracks when each landed.
+through T15.6. The [changelog](CHANGELOG.md) tracks when each landed.
 
 ### Interface and browsing
 
@@ -177,8 +179,13 @@ T2 bounded the read. **Do not flash T1.**
 
 ### Saves and card writes
 
-- **Three generations of history.** Only changed saves rotate. The restore
-  picker shows sizes, newest first. Breeze stages a replacement in `New`,
+Open **Start > Save manager** for [save health, Mode B transfers, five
+named slots, import, export and recovery](EMULATORS.md#save-manager).
+Manual replacements preserve a verified copy in `/SAVER/Breeze/Safety/`.
+Keep a computer backup too. Physical FW5 validation is pending.
+
+- **Three generations of history.** Only changed saves rotate. Choose a backup
+  to see its size and CRC32. Slot 1 is the newest. Breeze stages a replacement in `New`,
   reopens and compares it, keeps the live copy in `Previous` and publishes
   the verified replacement before rotating history.
 - **Interrupted backups.** Failed backups stay pending until retry or
@@ -213,6 +220,10 @@ before switching kernels or recovering files after a power interruption.
   `0xFF`. It commits the catalog and allocation map after game programming
   and any enabled verification. Deletion compacts the catalog and clears
   unused entries. Interrupted erases can be retried.
+- **NOR diagnostics.** Choose **NOR > A > Check reads** for one game or
+  **Start > NOR storage > Check all** for the library. New installations
+  include per-page checksums. Clean GBA installs can also be compared with
+  a matching SD file. [Review the map and export a report](EMULATORS.md#checking-installed-games).
 - **Flash writes.** Critical operations mask interrupts. Bounded waits
   detect timeouts and write-buffer aborts. Breeze checks the last programmed
   word again, verifies metadata and stops on failure. Optional block
@@ -264,9 +275,9 @@ backups. Header checks alone cannot establish game compatibility.
 
 ## Builds and downloads
 
-T13.6 is available from source. Build it with `python preview/package.py` after setting up the
+T15.6 is available from source. Build it with `python preview/package.py` after setting up the
 [Windows toolchain](preview/README.md#build-and-run-the-standard-tests).
-The full installer is `build/Breeze-0.13.6-T13.6/ezairkernel.bin`.
+The full installer is `build/Breeze-0.15.6-T15.6/ezairkernel.bin`.
 Only the packaged `.bin` is a cartridge update. The `.gba` preview runs in mGBA.
 
 [GitHub Releases](https://github.com/AmosAnderson/breeze-ezflash/releases)

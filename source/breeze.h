@@ -1,11 +1,11 @@
 #pragma once
 #include <gba_base.h>
 #ifdef BREEZE_LYNX
-#define BZ_VERSION "Breeze 0.13.6 / T13.6"
+#define BZ_VERSION "Breeze 0.15.6 / T15.6"
 #elif defined(BREEZE_S8)
-#define BZ_VERSION "Breeze T13.6 / S8"
+#define BZ_VERSION "Breeze T15.6 / S8"
 #else
-#define BZ_VERSION "Breeze T13.6 / B1"
+#define BZ_VERSION "Breeze T15.6 / B1"
 #endif
 #define BZ_BG RGB(2,3,6)
 #define BZ_PANEL RGB(4,6,10)
@@ -27,10 +27,18 @@ void bzRecent(char *file);
 void bzWriteProgress(u32 done, u32 total);
 int bzVerify(void);
 int bzOwnsFram(u32 index);
+enum { NOR_PLAY, NOR_CHECK, NOR_REMOVE, NOR_FORMAT, NOR_SAVES, NOR_MODE_B };
+void bzCheckReads(u32 index);
+void bzCheckAll(void);
+void bzCheckSD(u32 index,const char *path);
 int bzDuplicate(const char *filename);
 void bzSpace(void);
 #define BZ_UNKNOWN_SIZE 0xffffffffu
-void bzSaveRestore(const char *game,u32 expected);
+void bzManager(const char *game,int index,int sdPosition,int modeB);
+int bzList(const char *,const char **,int,int);
+unsigned bzPress(void);
+char *bzInstallName(char *source);
+int bzSeparate(unsigned position,const char *game);
 int bzNameEqual(const char *a,const char *b);
 int bzFileStatus(const char *path);
 int bzSaveName(char *name,const char *game);

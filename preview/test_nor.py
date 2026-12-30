@@ -36,7 +36,7 @@ dll.retro_init()
 dll.retro_get_memory_data.restype=c_void_p
 base = Path('build/nor-test.gba').read_bytes().ljust(0x100000,b'\xff')+Path('image.bin').read_bytes()[:0x95000]
 def test(name, entries, expected, badmap=False, erased=False, cut=None, repair=0,
-         missing=None, mode=None, lynx=False, stuck=False, fail_at=0):
+         missing=None, mode=None, lynx=False, stuck=False, fail_at=0, tear=None):
     rom=bytearray(base.ljust(0x1800000,b'\xff'))
     # Writes are recorded in order. 1 is the map/mirror, 2 the settings,
     # 3 the primary directory. A nonzero fail_at simulates an interrupted write.
@@ -78,6 +78,20 @@ def test(name, entries, expected, badmap=False, erased=False, cut=None, repair=0
         rom[catalog:catalog+len(sealed)]=sealed
         mirror=fat+960
         rom[mirror:mirror+len(sealed)]=sealed
+        if cut.startswith('ref'):
+            record=bytearray(3964)
+            struct.pack_into('<III',record,0,zlib.crc32(directory)^(cut=='ref-stale'),1,0x12345678)
+            record[3844]=1 if cut=='ref-partial' else 3
+            record+=struct.pack('<II',zlib.crc32(record),0x31525a42)
+            if cut=='ref-corrupt':record[4]^=1
+            for side,pos in enumerate([catalog,mirror]):
+                copy=record[:]
+                if side and cut=='ref-conflict':
+                    copy[8]^=1
+                    struct.pack_into('<I',copy,3964,zlib.crc32(copy[:3964]))
+                if tear and side==tear[0]:copy=copy[:tear[1]]
+                if side and cut=='ref-bad-mirror':copy[4]^=1
+                rom[pos+len(sealed):pos+len(sealed)+len(copy)]=copy
         if cut=='map':rom[fat:fat+4000]=b'\xff'*4000
         if cut=='primary':rom[catalog:catalog+8400]=b'\xff'*8400
         if cut=='primary-byte':rom[catalog]^=1
@@ -95,12 +109,13 @@ def test(name, entries, expected, badmap=False, erased=False, cut=None, repair=0
     if badmap: rom[fat]^=255
     buf=(c_char*len(rom)).from_buffer(rom)
     assert dll.retro_load_game(byref(Info(b'test.gba',addressof(buf),len(rom),None)))
-    assert dll.retro_get_memory_size(3)>=0x1504c
+    assert dll.retro_get_memory_size(3)>=0x15054
     result=dll.retro_get_memory_data(3)+0x15000
-    for _ in range(2048 if not entries else 180):
+    for _ in range(2048 if not entries else 360):
         dll.retro_run()
         if c_uint.from_address(result).value==0x54455354: break
-    actual=struct.unpack('<19I',string_at(result,76))
+    actual=struct.unpack('<21I',string_at(result,84))
+    assert actual[20]==(0x12345678 if cut in ('ref','ref-bad-mirror') else 0),(name,actual)
     assert actual[0]==0x54455354 and actual[1:4]==expected,(name,actual)
     assert actual[9:11]==(bool(repair and not fail_at),repair),(name,actual)
     assert not actual[11], f'Commit test failed at line {actual[11]}'
@@ -111,6 +126,7 @@ def test(name, entries, expected, badmap=False, erased=False, cut=None, repair=0
     assert not actual[16], f'Allocator test failed at line {actual[16]}'
     assert not actual[17], f'Native install / format failed at line {actual[17]}'
     assert not actual[18], f'Flash polling failed at line {actual[18]}'
+    assert not actual[19], f'Read consistency check failed at line {actual[19]}'
     assert actual[5:7]==(1,0)
     assert actual[7]==0, f'Patch check failed at nor_test.c line {actual[7]}'
     assert actual[8] == bool(expected[0] and any(e[1] == 64 for e in entries))
@@ -135,6 +151,11 @@ for cut,repair in [('map',1),('primary',3),('primary-byte',3),('mirror-byte',1),
                    ('mode',2),('both',0),('header',0),('map-bit',1)]:
     test(cut,[(0,64,2)],(0,0,0),badmap=cut=='map-bit',cut=cut,repair=repair)
 test('sealed',[(0,64,2)],(1,1,66<<17),cut='valid')
+for cut in ('ref','ref-stale','ref-partial','ref-corrupt','ref-conflict','ref-bad-mirror'):
+    test(cut,[(0,64,2)],(1,1,66<<17),cut=cut)
+for side in range(2):
+    for length in (0,2,2050,3846,3966,3970):
+        test(f'torn trailer {side} at {length}',[(0,64,2)],(1,1,66<<17),cut='ref',tear=(side,length))
 test('newer valid mirror wins',[(0,64,2)],(0,0,0),cut='split',repair=3)
 test('restore primary before map',[(0,64,2)],(0,0,0),cut='primary',badmap=True,repair=31)
 test('keep sole mirror on failure',[(0,64,2)],(0,0,0),cut='primary',badmap=True,repair=3,fail_at=3)

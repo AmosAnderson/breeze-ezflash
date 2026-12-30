@@ -7,6 +7,7 @@
 #include "draw.h"
 
 extern u16 gl_auto_save_sel, SAV_info_buffer[];
+#include "save_manager.h"
 #define LIMIT 131072
 #define ARCHIVE "/SAVER/Breeze"
 #define LIVE "/SAVER/"
@@ -59,7 +60,7 @@ static int status(const char *path,int dir,FILINFO *st) {
     // Read that entry's actual long name from its parent directory instead.
     if(!bzNameEqual(leaf,st->altname)) return 1;
     DIR d;
-    char parent[32]=".";
+    char parent[160]=".";
     if(slash) {
         size_t n=slash-path+1;
         if(n>=sizeof parent) return -1;
@@ -99,15 +100,16 @@ static int transfer(const char *p,u32 n,enum TransferMode mode,int *blank) {
     FIL f;
     u8 sector[512] __attribute__((aligned(4)));
     if(f_open(&f,p,FA_READ)!=FR_OK) return 0;
-    int ok=f_size(&f)==n && sizeOK(n);
+    int ok=f_size(&f)==n && n<=LIMIT;
     u8 all=255,any=0;
     for(u32 i=0;ok && i<n;i+=512) {
         UINT got;
-        ok=f_read(&f,sector,512,&got)==FR_OK && got==512;
+        UINT want=n-i<512?n-i:512;
+        ok=f_read(&f,sector,want,&got)==FR_OK && got==want;
         if(!ok) break;
-        if(mode==COMPARE_BYTES) ok=!memcmp(pReadCache+i,sector,512);
-        else if(mode==LOAD_BYTES) memcpy(pReadCache+i,sector,512);
-        if(blank) for(int j=0;j<512;j++){all&=sector[j]; any|=sector[j];}
+        if(mode==COMPARE_BYTES) ok=!memcmp(pReadCache+i,sector,want);
+        else if(mode==LOAD_BYTES) memcpy(pReadCache+i,sector,want);
+        if(blank) for(unsigned j=0;j<want;j++){all&=sector[j]; any|=sector[j];}
     }
     if(blank) *blank=(all==255 || !any);
     return f_close(&f)==FR_OK && ok;
@@ -239,8 +241,7 @@ int bzCreate(const char *s,u32 n) {
     memset(pReadCache,255,n);
     return commit(s,n,CREATE);
 }
-int bzBackup(const char *s,u32 n) {
-    if(!sizeOK(n) || !bzRecover(s)) return 0;
+static void readCart(u32 n) {
     SetRampage(0);
     ReadSram(SRAMSaver,pReadCache,n>65536 ? 65536 : n);
     if(n>65536) {
@@ -248,6 +249,10 @@ int bzBackup(const char *s,u32 n) {
         ReadSram(SRAMSaver,pReadCache+65536,n-65536);
         SetRampage(0);
     }
+}
+int bzBackup(const char *s,u32 n) {
+    if(!sizeOK(n) || !bzRecover(s)) return 0;
+    readCart(n);
     return commit(s,n,BACKUP);
 }
 // A T9 save for Alpha.gb.nes has the same name as the T10 save for Alpha.gb.
@@ -312,7 +317,7 @@ int bzPrepareSave(const char *s,const char *game) {
     if(!recover(p,s,found)) { bzNotice("Save recovery failed","Check the microSD card"); return 0; }
     if(found&((1<<LIVE_FILE)|(1<<PREVIOUS)|(1<<SLOT1))) return 1;
     if(found&((1<<SLOT2)|(1<<SLOT3))) {
-        bzNotice("Only older backups remain","Use Restore to choose a save");
+        bzNotice("Only older backups remain","Open Save manager");
         return 0;
     }
     if(!emulated(s)) return 1;
@@ -320,12 +325,7 @@ int bzPrepareSave(const char *s,const char *game) {
     if(!migrate(p,s,game)) return 0;
     return found || claim(s,0);
 }
-int bzLoad(const char *s,u32 n) {
-    SetRampage(0);
-    if(!sizeOK(n) || !bzRecover(s)) return 0;
-    char live[132];
-    sprintf(live,LIVE "%s",s);
-    if(!transfer(live,n,LOAD_BYTES,NULL)) return 0;
+static int writeCart(u32 n) {
     Bank_Switching(0);
     SetRampage(0);
     WriteSram(SRAMSaver,pReadCache,n>65536 ? 65536 : n);
@@ -345,6 +345,14 @@ int bzLoad(const char *s,u32 n) {
     SetRampage(0);
     return ok;
 }
+int bzLoad(const char *s,u32 n) {
+    SetRampage(0);
+    if(!sizeOK(n) || !bzRecover(s)) return 0;
+    char live[132];
+    sprintf(live,LIVE "%s",s);
+    if(!transfer(live,n,LOAD_BYTES,NULL)) return 0;
+    return writeCart(n);
+}
 static int compatible(const char *s,u32 n,u32 expected) {
     if(!expected || !sizeOK(n)) return 0;
     if(emulated(s)) return n==65536 && (expected==BZ_UNKNOWN_SIZE || expected==65536);
@@ -360,60 +368,6 @@ int bzRestoreSlot(const char *s,int slot,u32 expected) {
     u32 n=length(p[slot]);
     return compatible(s,n,expected) && claim(s,found) &&
            transfer(p[slot],n,LOAD_BYTES,NULL) && commit(s,n,RESTORE);
-}
-void bzSaveRestore(const char *game,u32 expected) {
-    char s[104];
-    SavePaths p;
-    if(!bzSaveName(s,game)) { bzNotice("Choose a game","No save name available"); return; }
-    if(!expected) { bzNotice("No save for this game","Restore unavailable"); return; }
-    if(emulated(s)) expected=65536;
-    paths(p,s);
-    int found=bzDemo ? 0 : inspect(p);
-    if(found<0) { bzNotice("Save name conflict or SD error",s); return; }
-    int row=1;
-    for(;;) {
-        Clear(0,0,240,160,BZ_BG,1);
-        Clear(8,28,224,104,BZ_PANEL,1);
-        Clear(8,28,224,2,bzAccent,1);
-        bzText("RESTORE SAVE",18,35,bzAccent);
-        DrawHZText12(s,33,18,50,BZ_INK,1);
-        for(int i=1;i<=3;i++){
-            char line[36];
-            u32 n=bzDemo ? 32768 : length(p[i]);
-            if(n) sprintf(line,"Backup %d   %6lu bytes",i,n);
-            else sprintf(line,"Backup %d   Empty",i);
-            bzText(line,18,54+14*i,row==i?bzAccent:BZ_MUTED);
-        }
-        bzText("A  Restore       B  Cancel",18,113,BZ_INK);
-        unsigned k;
-        do { VBlankIntrWait();scanKeys();k=keysDown(); } while(!k);
-        if(k&KEY_B) return;
-        if((k&KEY_DOWN)&&row<3)row++;
-        if((k&KEY_UP)&&row>1)row--;
-        if(k&KEY_A) {
-            if(bzDemo) { bzNotice("Preview only","No save data changed"); return; }
-            u32 n=length(p[row]);
-            if(!compatible(s,n,expected)) {
-                bzNotice("Backup empty or wrong size","Choose another slot");
-                continue;
-            }
-            int blank;
-            if(!transfer(p[row],n,CHECK_BLANK,&blank)) { bzNotice("Cannot read backup",s); continue; }
-            int unknown=expected==BZ_UNKNOWN_SIZE;
-            if(unknown && !bzConfirmFile("GBA save size unverified","Restore without a NOR match?",game)) continue;
-            int live=(found&(1<<LIVE_FILE)) ? LIVE_FILE : PREVIOUS;
-            int current=found&(1<<live);
-            int mismatch=current && length(p[live])!=n;
-            if(mismatch && !bzConfirmFile("Different save sizes","Keep old file in Interrupted?",s)) continue;
-            const char *detail=!current ? "No current save" : mismatch ?
-                "Old file goes to Interrupted" : "Current save moves to slot 1";
-            if(!bzConfirmFile(blank?"Restore a blank save?":"Restore this backup?",detail,s)) continue;
-            int ok=bzRestoreSlot(s,row,expected);
-            bzNotice(ok?"Backup restored":"Restore failed",ok?
-                     (unknown?"Size still unverified":"Ready to play"):"Check the card and save size");
-            return;
-        }
-    }
 }
 void bzPending(void) {
     if(Read_sav_info(0)!=0x11) return;
@@ -441,4 +395,206 @@ done:
     memset(SAV_info_buffer,0,512);
     while(!Save_sav_info(SAV_info_buffer,512))
         bzNotice("Save marker clear failed","B retries. Check cartridge.");
+}
+
+int smValid(const char *s) { return valid(s); }
+int smCompatible(const char *s,u32 n,u32 expected) {
+    return valid(s) && compatible(s,n,expected);
+}
+int smPending(void) { return bzDemo || Read_sav_info(0)==0x11; }
+// An untagged .esv needs human identification. A known emulator suffix
+// must agree with the destination even though all cores use a 64 KiB file.
+static int platform(const char *s) {
+    static const char *const tags[]={".gb.esv",".gbc.esv",".nes.esv",".sms.esv",".gg.esv",".lnx.esv"};
+    size_t n=strlen(s);
+    for(int i=0;i<6;i++) {
+        size_t len=strlen(tags[i]);
+        if(n>len && !strcasecmp(s+n-len,tags[i]))return i+1;
+    }
+    return 0;
+}
+int smImportMatch(const char *src,const char *dst) {
+    if(!valid(src) || !valid(dst) || emulated(src)!=emulated(dst))return 0;
+    int a=platform(src),b=platform(dst);
+    return !a || !b || a==b;
+}
+int smHistory(const char *name) {
+    if(!valid(name))return -1;
+    SavePaths p;
+    paths(p,name);
+    return inspect(p);
+}
+static int stableCart(u32 n) {
+    u8 buf[512] __attribute__((aligned(4)));
+    readCart(n);
+    int ok=1;
+    for(u32 i=0;i<n;i+=512) {
+        if(!(i&65535))SetRampage(i?0x10:0);
+        ReadSram(SRAMSaver+(i&65535),buf,512);
+        if(memcmp(buf,pReadCache+i,512)){ok=0;break;}
+    }
+    SetRampage(0);
+    return ok;
+}
+// A null path explicitly selects the cartridge. Inspection never settles files.
+int smInfo(const char *path,u32 n,SaveInfo *out) {
+    memset(out,0,sizeof *out);
+    if(bzDemo)return 0;
+    if(path) {
+        FILINFO st;
+        int present=status(path,0,&st);
+        if(present!=1)return out->state=present;
+        out->date=st.fdate;
+        out->time=st.ftime;
+        out->bytes=st.fsize;
+        if(st.fsize>LIMIT)return out->state=2;
+        n=st.fsize;
+        if(!transfer(path,n,LOAD_BYTES,&out->blank))return out->state=-1;
+    } else {
+        if(!sizeOK(n) || !stableCart(n))return out->state=-1;
+        out->bytes=n;
+        u32 i=0;
+        while(i<n && pReadCache[i]==pReadCache[0])i++;
+        out->blank=i==n && (!pReadCache[0] || pReadCache[0]==255);
+    }
+    out->crc=crc32(pReadCache,n);
+    return out->state=1;
+}
+int smFolder(const char *path) {
+    return !bzDemo && setup() && directory(path);
+}
+// Never truncate an existing file. Incomplete copies retain a .part suffix.
+static int publish(const char *path,u32 n) {
+    FIL f;
+    char tmp[180];
+    if(strlen(path)+6>sizeof tmp || n>LIMIT || bzFileStatus(path)!=0)return 0;
+    sprintf(tmp,"%s.part",path);
+    if(f_open(&f,tmp,FA_WRITE|FA_CREATE_NEW)!=FR_OK)return 0;
+    int ok=1;
+    for(u32 i=0;ok && i<n;i+=512) {
+        UINT put;
+        UINT want=n-i<512?n-i:512;
+        ok=f_write(&f,pReadCache+i,want,&put)==FR_OK && put==want;
+    }
+    if(f_close(&f)!=FR_OK || !ok || !transfer(tmp,n,COMPARE_BYTES,NULL))return 0;
+    return f_rename(tmp,path)==FR_OK && transfer(path,n,COMPARE_BYTES,NULL);
+}
+static int preserve(const char *s,u32 n,char *dst) {
+    if(!smFolder(SM_SAFE))return 0;
+    for(unsigned i=1;i<=999;i++) {
+        sprintf(dst,SM_SAFE "/%s.%u",s,i);
+        int exists=bzFileStatus(dst);
+        if(exists<0)return 0;
+        if(!exists) {
+            char tmp[160];
+            sprintf(tmp,"%s.part",dst);
+            if(!bzFileStatus(tmp))return publish(dst,n);
+        }
+    }
+    return 0;
+}
+int smNewSet(char *out) {
+    if(!smFolder(SM_EXPORT))return 0;
+    for(int i=1;i<10000;i++) {
+        sprintf(out,SM_EXPORT "/SET%04d",i);
+        FRESULT r=f_mkdir(out);
+        if(r!=FR_EXIST)return r==FR_OK;
+    }
+    return 0;
+}
+int smExport(const char *src,const char *dir,const char *name) {
+    char dst[160];
+    SaveInfo a;
+    if(!valid(name) || strlen(dir)>50 || smInfo(src,0,&a)!=1)return 0;
+    sprintf(dst,"%s/%s",dir,name);
+    return publish(dst,a.bytes);
+}
+static int goodLabel(const char *label) {
+    return label && *label && strlen(label)<=16 &&
+           strspn(label,"ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_")==strlen(label);
+}
+int smSlot(const char *s,int id,char *path) {
+    if(!valid(s) || id<1 || id>5)return -1;
+    char dir[132];
+    sprintf(dir,SM_SLOTS "/%s",s);
+    FILINFO st;
+    int present=status(dir,1,&st);
+    if(present!=1)return present;
+    DIR d;
+    if(f_opendir(&d,dir)!=FR_OK)return -1;
+    int found=0;
+    FRESULT r;
+    while((r=f_readdir(&d,&st))==FR_OK && *st.fname) {
+        char *t=st.fname;
+        if(t[0]!='0'+id || t[1]!=' ')continue;
+        char *ext=strrchr(t,'.');
+        if(found || (st.fattrib&AM_DIR) || !ext || strcasecmp(ext,s+strlen(s)-4)) {
+            found=-1;break;
+        }
+        *ext=0;
+        if(!goodLabel(t+2)){found=-1;break;}
+        *ext='.';
+        sprintf(path,"%s/%s",dir,t);
+        found=1;
+    }
+    return f_closedir(&d)==FR_OK && r==FR_OK ? found:-1;
+}
+int smEdit(const char *s,int id,int action,const char *label,u32 expected) {
+    char old[160],dir[132],dst[160],tmp[160],live[112];
+    if(smPending())return 0;
+    int exists=smSlot(s,id,old);
+    if(exists<0 || (exists && bzFileStatus(old)!=1))return 0;
+    if(action==SM_DELETE)return exists && f_unlink(old)==FR_OK;
+    if(!goodLabel(label))return 0;
+    sprintf(dir,SM_SLOTS "/%s",s);
+    sprintf(dst,"%s/%d %s%s",dir,id,label,s+strlen(s)-4);
+    if(action==SM_RENAME)return exists && f_rename(old,dst)==FR_OK;
+    if(action!=SM_STORE)return 0;
+    sprintf(live,LIVE "%s",s);
+    SaveInfo a;
+    if(smInfo(live,0,&a)!=1 || !compatible(s,a.bytes,expected) ||
+       !smFolder(SM_SLOTS) || !directory(dir) || !preserve(s,a.bytes,tmp))return 0;
+    // The new snapshot stays recoverable in Safety until publication succeeds.
+    if(exists) {
+        char backup[160];
+        SaveInfo b;
+        if(smInfo(old,0,&b)!=1 || !preserve(s,b.bytes,backup) || f_unlink(old)!=FR_OK)return 0;
+        if(f_rename(tmp,dst)==FR_OK)return 1;
+        // If the card still accepts writes, put the old label and data back.
+        // Otherwise both the new and old snapshots remain under Safety.
+        f_rename(backup,old);
+        return 0;
+    }
+    return f_rename(tmp,dst)==FR_OK;
+}
+static int unchanged(const char *path,u32 size,const SaveInfo *before) {
+    SaveInfo now;
+    smInfo(path,size,&now);
+    return now.state==before->state && now.bytes==before->bytes && now.crc==before->crc;
+}
+extern u32 Get_savefilesize(BYTE mode);
+int smReplace(const char *s,const char *src,u32 expected,int index,int toCart,
+              const SaveInfo *from,const SaveInfo *to) {
+    if(smPending() || from->state!=1 || !smCompatible(s,from->bytes,expected) ||
+       (to->state!=0 && to->state!=1))return 0;
+    if(!src || toCart) {
+        char key[104];
+        if(index<0 || !bzOwnsFram(index) || !bzSaveName(key,pNorFS[index].filename) ||
+           !bzNameEqual(key,s) || expected==BZ_UNKNOWN_SIZE ||
+           expected!=Get_savefilesize(pNorFS[index].reserved1?0xee:pNorFS[index].savemode))return 0;
+    }
+    int found=smHistory(s);
+    if(found<0)return 0;
+    char live[112],backup[160];
+    sprintf(live,LIVE "%s",s);
+    if(toCart && (!src || strcmp(live,src)))return 0;
+    char prior[132];
+    sprintf(prior,ARCHIVE "/Previous/%s",s);
+    const char *target=!(found&1) && (found&(1<<PREVIOUS))?prior:live;
+    if(!unchanged(toCart?NULL:target,expected,to))return 0;
+    if(to->state && !preserve(s,to->bytes,backup))return 0;
+    if(!unchanged(src,expected,from) || smPending())return 0;
+    if(toCart)return transfer(src,expected,COMPARE_BYTES,NULL) && writeCart(expected);
+    return claim(s,found) && commit(s,from->bytes,RESTORE) &&
+           transfer(live,from->bytes,COMPARE_BYTES,NULL);
 }

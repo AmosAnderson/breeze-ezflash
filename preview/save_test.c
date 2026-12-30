@@ -5,6 +5,7 @@
 #include "ezkernel.h"
 #include "diskio.h"
 #include "breeze.h"
+#include "save_manager.h"
 #include "Ezcard_OP.h"
 #include "GBApatch.h"
 extern FM_FILE_FS pFilename_buffer[];
@@ -365,6 +366,66 @@ int __wrap_main(void) {
     game_total_NOR=1;
     strcpy(pNorFS[0].filename,"\x81\x41.gba");
     TEST(!bzDuplicate("\x81\x61.gba"));
+    bootMarker[0]=0;
+    TEST(remount(1));
+    SaveInfo sd,cart;
+    char snap[160],set[52];
+    strcpy(pNorFS[0].filename,"Sample (USA).gba");
+    pNorFS[0].savemode=0x22;
+    pNorFS[0].rompage=64;
+    TEST(!smInfo(PRIMARY,0,&sd) && !smHistory(FILE_NAME));
+    pattern=42;
+    TEST(bzBackup(FILE_NAME,8192) && smInfo(PRIMARY,0,&sd)==1 && !sd.blank && sd.date);
+    TEST(smInfo(NULL,8192,&cart)==1 && cart.crc==sd.crc);
+    TEST(!smCompatible(FILE_NAME,512,8192) && !smCompatible("Demo.gb.esv",8192,BZ_UNKNOWN_SIZE));
+    TEST(!smImportMatch("A.gb.esv","A.nes.esv") && !smImportMatch("A.sav","A.gb.esv"));
+    TEST(smImportMatch("A.gb.esv","B.GB.ESV") && smImportMatch("Legacy.esv","A.gb.esv"));
+    TEST(!smEdit(FILE_NAME,1,SM_STORE,"../BAD",8192));
+    for(int j=1;j<=5;j++)TEST(smEdit(FILE_NAME,j,SM_STORE,"TEST",8192));
+    TEST(!smEdit(FILE_NAME,6,SM_STORE,"TEST",8192));
+    TEST(smEdit(FILE_NAME,5,SM_RENAME,"BOSS",8192));
+    TEST(smSlot(FILE_NAME,5,snap)==1 && strstr(snap,"5 BOSS.sav") && has(snap,42));
+    TEST(smNewSet(set) && smExport(snap,set,FILE_NAME) && !smExport(snap,set,FILE_NAME));
+    TEST(has(SM_EXPORT "/SET0001/" FILE_NAME,42));
+    pattern=56;
+    TEST(smInfo(NULL,8192,&cart)==1 && cart.crc!=sd.crc);
+    TEST(!smReplace(FILE_NAME,NULL,8192,1,0,&cart,&sd));
+    bootMarker[0]=0x11;
+    TEST(!smReplace(FILE_NAME,NULL,8192,0,0,&cart,&sd));
+    bootMarker[0]=0;
+    renames=0;failRename=1;
+    TEST(!smReplace(FILE_NAME,NULL,8192,0,0,&cart,&sd) && has(PRIMARY,42));
+    failRename=0;
+    TEST(smReplace(FILE_NAME,NULL,8192,0,0,&cart,&sd) && has(PRIMARY,56));
+    TEST(has(SM_SAFE "/" FILE_NAME ".2",42) && has(BACKUP(1),42));
+    renames=0;failRename=3;
+    TEST(!smEdit(FILE_NAME,1,SM_STORE,"NEW",8192));
+    failRename=0;
+    TEST(smSlot(FILE_NAME,1,snap)==1 && has(snap,42));
+    TEST(smSlot(FILE_NAME,5,snap)==1);
+    TEST(smEdit(FILE_NAME,1,SM_STORE,"NEW",8192) && has(snap,42));
+    TEST(smEdit(FILE_NAME,1,SM_DELETE,NULL,8192) && !smSlot(FILE_NAME,1,snap));
+    TEST(smSlot(FILE_NAME,5,snap)==1);
+    TEST(smInfo(snap,0,&sd)==1 && !smReplace(FILE_NAME,snap,8192,-1,0,&sd,&sd));
+    TEST(smReplace(FILE_NAME,snap,8192,-1,0,&sd,&cart) && has(PRIMARY,42));
+    TEST(smReplace(FILE_NAME,PRIMARY,8192,0,1,&sd,&cart) && pattern==42);
+    TEST(smFolder(SM_IMPORT) && smExport(snap,SM_IMPORT,"Other.sav"));
+    TEST(f_rename(PRIMARY,"/SAVER/Breeze/Previous/" FILE_NAME)==FR_OK);
+    TEST(!smInfo(PRIMARY,0,&cart) && smHistory(FILE_NAME)&32);
+    TEST(smReplace(FILE_NAME,SM_IMPORT "/Other.sav",8192,-1,0,&sd,&sd) && has(PRIMARY,42));
+    TEST(smInfo("/SAVER/Hack.sav",0,&cart)==0);
+    TEST(smReplace("Hack.sav",PRIMARY,8192,-1,0,&sd,&cart) && has("/SAVER/Hack.sav",42));
+    TEST(has(snap,42) && has(PRIMARY,42));
+    TEST(remount(1));
+    pattern=39;TEST(bzBackup(FILE_NAME,8192));
+    TEST(smInfo(PRIMARY,0,&sd)==1);
+    FIL damaged; UINT put;
+    TEST(f_open(&damaged,"/SAVER/Bad.sav",FA_WRITE|FA_CREATE_NEW)==FR_OK);
+    TEST(f_write(&damaged,"bad",3,&put)==FR_OK && put==3 && f_close(&damaged)==FR_OK);
+    TEST(smInfo("/SAVER/Bad.sav",0,&cart)==1 && cart.bytes==3);
+    TEST(!smCompatible("Bad.sav",cart.bytes,BZ_UNKNOWN_SIZE));
+    TEST(smReplace("Bad.sav",PRIMARY,8192,-1,0,&sd,&cart) && has("/SAVER/Bad.sav",39));
+    TEST(smInfo(SM_SAFE "/Bad.sav.1",0,&sd)==1 && sd.bytes==3 && sd.crc==cart.crc);
     result[0]=0x53415645;
     for(;;){}
 }

@@ -3,7 +3,7 @@ from PIL import Image
 import mgba
 from mgba import press, dll
 
-mgba.load(bytearray(Path('build/Breeze-T13.6.gba').read_bytes()))
+mgba.load(bytearray(Path('build/Breeze-T15.6.gba').read_bytes()))
 def snap(name):
  data,w,h,pitch=mgba.frame
  fmt=mgba.fmt
@@ -20,10 +20,62 @@ snap('Quick')
 press(0)
 press(10)
 snap('NOR')
+from theme import font
+def check_label(text,x,y):
+ vram=memoryview(mgba.screen()).cast('H')
+ background=vram[y*240+x-1]
+ for j,ch in enumerate(text):
+  for row,bits in enumerate(font[ord(ch)-32]):
+   for col in range(6):
+    pixel=vram[(y+row)*240+x+j*6+col]
+    assert (pixel!=background)==bool(bits & (128>>col)),(text,j,row,col)
+
+# First physical game has FRAM actions. Second game has the short menu.
+for slot in range(2):
+ if slot:press(5)
+ press(8)
+ press(5)
+ snap('ReadMenu'+str(slot))
+ check_label('Check reads',60,44)
+ if not slot:check_label('Mode B saves',60,100)
+ press(8)
+ snap('Checking')
+ check_label('B  Cancel',18,132)
+ if slot:
+  mgba.run(45)
+  snap('ReadResult')
+  check_label('Reads consistent',18,55)
+  check_label('32/32 pages   0 differed',18,73)
+ else:
+  press(0)
+  snap('ReadCancelled')
+  check_label('Check cancelled',18,55)
+ press(0)
+press(4)
+press(8)
+press(4)
+press(8)
+check_label('MODE B SAVES',20,14)
+press(8)
+snap('ModeB')
+check_label('MODE B / OWNER UNKNOWN',12,10)
+press(0)
 press(3)
 for i in range(4):press(5)
 press(8)
 snap('Storage')
+press(8)
+mgba.run(200)
+snap('ReadMap')
+check_label('160/160 pages   0 games flagged',18,31)
+press(8)
+check_label('Metroid Fusion',18,34)
+press(7)
+check_label('Advance Wars',18,34)
+press(0)
+press(3)
+for i in range(4):press(5)
+press(8)
 press(0)
 press(11)
 press(11)
@@ -72,7 +124,12 @@ snap('Mint')
 press(3)
 for i in range(3):press(5)
 press(8)
-snap('Restore')
+snap('SaveManager')
+check_label('SAVE MANAGER',20,14)
+press(8)
+snap('Health')
+check_label('SAVE HEALTH',12,10)
+press(0)
 press(0)
 press(2)
 snap('Artwork')
@@ -94,7 +151,7 @@ snap('Installed')
 
 dll.retro_unload_game()
 def setup(fail=False):
- rom=bytearray(Path('build/Breeze-T13.6.gba').read_bytes())
+ rom=bytearray(Path('build/Breeze-T15.6.gba').read_bytes())
  if fail:rom[0xffff0:0xffff4]=b'FAIL'
  mgba.load(rom)
  mgba.run(74)
