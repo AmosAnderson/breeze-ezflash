@@ -378,8 +378,7 @@ static const char *emuPath(u32 type) {
     if (type==EMU_LYNX) return "/BREEZE/EMU/lodjurgba.gba";
 #endif
 #ifdef BREEZE_S8
-    if (type==EMU_GG) return "/BREEZE/EMU/gggba.gba";
-    if (type==EMU_SMS) return "/BREEZE/EMU/smsgba.gba";
+    if (type==EMU_GG || type==EMU_SMS) return "/BREEZE/EMU/s8gba.gba";
 #endif
     return type == 3 ? "/BREEZE/EMU/pocketnes.gba" : "/BREEZE/EMU/jagoombacolor.gba";
 }
@@ -434,8 +433,7 @@ static const char *emuCode(u32 type) {
     if (type==EMU_LYNX) return "LODE";
 #endif
 #ifdef BREEZE_S8
-    if (type==EMU_GG) return "GGGE";
-    if (type==EMU_SMS) return "SMSE";
+    if (type==EMU_GG || type==EMU_SMS) return "S8GE";
 #endif
     return type==3 ? "PNES" : "GMBC";
 }
@@ -498,14 +496,6 @@ u32 IWRAM_CODE LoadEMU2NOR(TCHAR *filename, u32 NORaddress,u32 is_EMU)
     }
     const char *code=emuCode(is_EMU);
     FRESULT opened=f_open(&core,emuPath(is_EMU),FA_READ);
-#ifdef BREEZE_S8
-    // A missing profile may use the legacy core. Never hide a read error,
-    // damaged header or switched pair of dedicated executables.
-    if ((is_EMU==EMU_GG || is_EMU==EMU_SMS) && opened==FR_NO_FILE) {
-        opened=f_open(&core,"/BREEZE/EMU/s8gba.gba",FA_READ);
-        code="S8GE";
-    }
-#endif
     if (opened!=FR_OK) return opened==FR_NO_FILE || opened==FR_NO_PATH ? 6 : 1;
     u32 tailCRC=0;
     if (!readEmulator(&core,is_EMU,code,&tailCRC)) {
@@ -893,7 +883,7 @@ void Boot_NOR_game(u32 show_offset,	u32 file_select,u32 key_L)
 	
 	ShowbootProgress(gl_check_sav);				
 	//memcpy(savfilename,pfilename,100);
-	error_num = Process_savefile(is_EMU,pfilename,gamefilesize,SAVEMODE);
+	error_num = Process_savefile(SAVEMODE ? is_EMU : 0,pfilename,gamefilesize,SAVEMODE);
     if(error_num==7) return; // Save dialog already handled.
 	if(error_num != 0){
 		Show_error_num(error_num);
@@ -912,7 +902,7 @@ void Boot_NOR_game(u32 show_offset,	u32 file_select,u32 key_L)
 
 // Mode B boots from the first physical page, even when the catalog has gaps.
 int bzOwnsFram(u32 index) {
-    return index<game_total_NOR && pNorFS[index].rompage==(First_game_address>>17);
+    return index<game_total_NOR && (!pNorFS[index].reserved1 || pNorFS[index].savemode) && pNorFS[index].rompage==(First_game_address>>17);
 }
 static u8 FRAM_save_op(u32 index,u8 op) {
     if(!bzOwnsFram(index))return 3;

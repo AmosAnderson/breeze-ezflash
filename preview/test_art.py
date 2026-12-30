@@ -570,7 +570,7 @@ verify_text('TREE MATCHES   1 / 1',9,5)
 mgba.dll.retro_unload_game()
 print('Multi-page paths, skipped folders and locate after file 512 OK')
 
-mgba.load(bytearray(Path('build/Breeze-T13.3.gba').read_bytes()))
+mgba.load(bytearray(Path('build/Breeze-T13.6.gba').read_bytes()))
 mgba.run(80)
 keys(10,3,4,4,8,5,8) # NOR > A-Z
 verify_text("Advance Wars",24,24)

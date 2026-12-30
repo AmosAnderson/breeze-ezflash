@@ -9,19 +9,32 @@ This log includes local builds as well as [published releases](https://github.co
 For the current version, see [installation and rollback](EMULATORS.md#installing-and-updating)
 and the [test guide](preview/README.md).
 
-## Unreleased
+## 0.13.6 / T13.6 (unreleased)
+
+- Use external PocketNES, Jagoomba Color, S8GBA and LodjurGBA cartridge
+  files. Game Gear and Master System share S8GBA. Keep all three kernel
+  packages free of emulators, games and BIOS data.
+- Document public downloads and identify reference files by SHA-256 in
+  the checker. Compatible self-builds work without a specific hash.
+- Respect the no-save mode on previously installed emulated games during
+  launch, restore and Mode B save handling.
+- Verified the public cartridge files with the loader in mGBA. Physical
+  FW5 testing is pending.
+
+### Packaging since T13.3
 
 - Added [third-party notices](THIRD_PARTY_NOTICES.md) and marked files
   modified from Air 1.06. Package builds now include the notices alongside
   the Apache and Terminus licenses. The profile tests check all three files.
-- These documentation and packaging changes leave the kernel bytes
-  unchanged. The original GitHub downloads predate the new notices.
+- The original T13.3 GitHub downloads predate the notices. Adding the
+  notices alone did not change the T13.3 kernel.
 
 ## Release history
 
 The dates below record when GitHub published each prerelease in UTC.
 Dates in the development notes refer to builds and may be earlier.
-Local builds and review candidates remain in the detailed history below.
+The historical entries describe the requirements at the time. Use the
+[current card layout](EMULATORS.md#card-layout) for new installations.
 
 | Published (UTC) | GitHub prerelease | Main changes |
 | --- | --- | --- |

@@ -1,11 +1,11 @@
 #pragma once
 #include <gba_base.h>
 #ifdef BREEZE_LYNX
-#define BZ_VERSION "Breeze 0.13.3 / T13.3"
+#define BZ_VERSION "Breeze 0.13.6 / T13.6"
 #elif defined(BREEZE_S8)
-#define BZ_VERSION "Breeze T13.3 / S8"
+#define BZ_VERSION "Breeze T13.6 / S8"
 #else
-#define BZ_VERSION "Breeze T13.3 / B1"
+#define BZ_VERSION "Breeze T13.6 / B1"
 #endif
 #define BZ_BG RGB(2,3,6)
 #define BZ_PANEL RGB(4,6,10)

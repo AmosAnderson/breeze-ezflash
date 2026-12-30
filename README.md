@@ -2,12 +2,12 @@
 
 *Modified by Breeze contributors from the EZ-FLASH Air 1.06 README (`ceab997`).*
 
-**Breeze 0.13.3 / T13.3** is a prerelease for EZ-FLASH Air cartridges
+**Breeze 0.13.6 / T13.6** is the development build for EZ-FLASH Air cartridges
 already on **FW5**. Breeze installs games from microSD to the cartridge's
 NOR flash, manages saves and lets you search your library. The kernel leaves
 the FPGA unchanged. Testing on physical hardware is pending.
 
-[Screenshots](#screenshots) | [Changes since stock](#what-changed-since-stock-air-106) |
+[Emulator setup](#emulators) | [Screenshots](#screenshots) | [Changes since stock](#what-changed-since-stock-air-106) |
 [Stability fixes](#stability-and-recovery-fixes) |
 [Card setup and upgrades](EMULATORS.md#installing-and-updating) |
 [Save recovery](EMULATORS.md#save-migration-and-recovery) |
@@ -54,7 +54,7 @@ games by system, region or any other scheme. **Select** on a result shows
 the full path. **A** locates the file. Press **B** immediately afterward
 to return to the same recursive results. **B** also cancels a running scan.
 
-See [library controls](EMULATORS.md#t133-library-controls) for filters,
+See [library controls](EMULATORS.md#t136-library-controls) for filters,
 search limits, NOR sorting, favorites and startup options.
 
 ## Install or upgrade
@@ -62,12 +62,11 @@ search limits, NOR sorting, favorites and startup options.
 1. Confirm the cartridge is an Air on FW5. Finish pending backups in the
    old kernel, then copy the whole card to a computer. Include `SAVER`,
    `BREEZE` and a known working kernel for rollback.
-2. Copy the T13.3 `ezairkernel.bin` to the microSD root. **Upgrading from
-   T13.2 only requires the kernel file.** Existing NOR games retain their
-   emulators and saves. T13.1 and T13.2 preferences remain compatible.
+2. Copy `ezairkernel.bin` to the microSD root. For emulation, check
+   the [required files](#emulators) before installing new games.
 3. Safely eject the card. With power off, insert it and select Mode A.
    Hold **R** during power-on, confirm with **A** and keep power stable
-   until the update finishes. Check Help for **Breeze 0.13.3 / T13.3**
+   until the update finishes. Check Help for **Breeze 0.13.6 / T13.6**
    and **FW5**.
 4. On SD, select an extracted game and press **A** to install it. Leave
    **Verify writes** enabled. Press **L** for NOR and choose **Play game**.
@@ -79,30 +78,29 @@ save. Give different builds distinct names before installation.
 
 ## Emulators
 
-Native GBA games run directly. For other systems, put compatible cartridge
-builds in `/BREEZE/EMU/` before installing games. The standard kernel package
-contains the OS, setup guide, checker, checksum and notices. It excludes
-emulators, BIOS files and games.
+Native GBA games run directly. For other systems, supply the bare
+cartridge files in `/BREEZE/EMU/`. Breeze includes no emulators, BIOS files
+or games. Use [public releases or compatible self-builds](EMULATORS.md#building-or-sourcing-an-emulator).
 
-| Game extension | Required file in `/BREEZE/EMU/` |
-| --- | --- |
-| `.nes` | `pocketnes.gba` |
-| `.gb`, `.gbc` | `jagoombacolor.gba` |
-| `.gg` | `gggba.gba` |
-| `.sms` | `smsgba.gba` |
-| `.lnx` | `lodjurgba.gba` and `lynxboot.img` |
+| Games | Emulator | SD filename |
+| --- | --- | --- |
+| NES | PocketNES | `pocketnes.gba` |
+| GB and GBC | Jagoomba Color | `jagoombacolor.gba` |
+| Game Gear and Master System | S8GBA | `s8gba.gba` |
+| Atari Lynx | LodjurGBA | `lodjurgba.gba` and your own `lynxboot.img` |
 
-For Game Gear and Master System, Breeze tries `s8gba.gba` only when the
-dedicated file is absent. A present but invalid file stops the install.
-See [card layout](EMULATORS.md#card-layout), [file checks](EMULATORS.md#check-before-installing)
-and [troubleshooting](EMULATORS.md#troubleshooting).
+[Check the files](EMULATORS.md#check-before-installing) before installing.
+For upgrades from T13.2 or T13.3, use one `s8gba.gba` for both Sega
+systems. Breeze no longer checks separate Game Gear and Master System files.
+Existing NOR games keep their installed emulator. Back up saves first and
+use a new game filename when testing a different version.
 
 ## What changed since stock Air 1.06
 
 Stock Air already installed games from SD to NOR, ran native GBA games,
 included NES and Game Boy emulation, and supported artwork, cheats, reset,
 the clock and Mode B. The following changes cover the full Breeze build
-through T13.3. The [changelog](CHANGELOG.md) tracks when each landed.
+through T13.6. The [changelog](CHANGELOG.md) tracks when each landed.
 
 ### Interface and browsing
 
@@ -167,12 +165,6 @@ through T13.3. The [changelog](CHANGELOG.md) tracks when each landed.
   during installation. Breeze adds Game Gear, Master System and single-bank
   Lynx v1 support. The game extension selects the emulator even in mixed
   folders. Each installed game keeps its own copy until reinstalled.
-- **Companion builds.** Sega B8 offers Normal, Fast and Boost presets
-  and **Save NVRAM**. Boost is the default. Try Normal for glitches.
-  Game Gear EEPROM remains unsupported. LodjurGBA B3
-  supports declared EEPROM types and one compressed state when it fits.
-  See [emulator formats and controls](EMULATORS.md#appended-data-formats)
-  for version-specific save instructions and PocketNES clock support.
 - **Build options.** The full, S8 and B1 profiles have matching setup
   guides and file checkers. The [desktop preview](preview/README.md)
   adds simulated libraries, generated artwork and repeatable mGBA tests.
@@ -272,13 +264,13 @@ backups. Header checks alone cannot establish game compatibility.
 
 ## Builds and downloads
 
-Build T13.3 with `python preview/package.py` after setting up the
+T13.6 is available from source. Build it with `python preview/package.py` after setting up the
 [Windows toolchain](preview/README.md#build-and-run-the-standard-tests).
-The full installer is `build/Breeze-0.13.3-T13.3/ezairkernel.bin`.
+The full installer is `build/Breeze-0.13.6-T13.6/ezairkernel.bin`.
 Only the packaged `.bin` is a cartridge update. The `.gba` preview runs in mGBA.
 
 [GitHub Releases](https://github.com/AmosAnderson/breeze-ezflash/releases)
-lists published versions, including [T13.3](https://github.com/AmosAnderson/breeze-ezflash/releases/tag/v0.13.3).
+lists packaged versions. [T13.3](https://github.com/AmosAnderson/breeze-ezflash/releases/tag/v0.13.3) uses the older Sega file selection rules.
 The [T13.1 prerelease](https://github.com/AmosAnderson/breeze-ezflash/releases/tag/v0.13.1)
 uses the combined Sega emulator and searches one folder at a time.
 Check the release tag before downloading. GitHub source archives omit

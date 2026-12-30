@@ -1,4 +1,4 @@
-"""Build the Breeze 0.13.3 / T13.3 kernel-only update from the repository root."""
+"""Build the Breeze 0.13.6 / T13.6 kernel-only update from the repository root."""
 from hashlib import sha256
 from pathlib import Path
 import subprocess
@@ -36,11 +36,10 @@ subprocess.run([sys.executable, "preview/build.py", *sys.argv[1:]], check=True)
 require(not Path("build/build.log").read_bytes().strip(), "Review build/build.log")
 code = bytearray(Path("build/air.gba").read_bytes())
 require(192 < len(code) < 0x100000 and code[:4] == bytes.fromhex("2e0000ea"), "Bad entry point or size")
-for sega in (b"gggba.gba", b"smsgba.gba", b"s8gba.gba"):
-    require((b"/BREEZE/EMU/" + sega in code)==s8, "Unexpected Sega profile")
+require((b"/BREEZE/EMU/s8gba.gba" in code)==s8, "Unexpected Sega profile")
 for path in (b"/BREEZE/EMU/lodjurgba.gba", b"/BREEZE/EMU/lynxboot.img"):
     require((path in code)==lynx, "Unexpected Lynx profile")
-version = b"Breeze 0.13.3 / T13.3" if lynx else b"Breeze T13.3 / S8" if s8 else b"Breeze T13.3 / B1"
+version = b"Breeze 0.13.6 / T13.6" if lynx else b"Breeze T13.6 / S8" if s8 else b"Breeze T13.6 / B1"
 for name in (b"pocketnes.gba", b"jagoombacolor.gba"):
     require(b"/BREEZE/EMU/" + name in code, "Missing external emulator path")
 require(not any(tag in code for tag in (b"PocketNES 2013-", b"PocketNES 2020-", b"Jagoomba Color v")), "Embedded emulator found")
@@ -64,8 +63,12 @@ with TemporaryDirectory(dir="build") as folder:
     package = (work / "ezairkernel.bin").read_bytes()
 require(package == code.ljust(0x100000, b"\0") + assets, "Linker output mismatch")
 require(len(package) == 0x2066A0, "Incorrect update length")
-dest = Path("build/Breeze-0.13.3-T13.3" if lynx else "build/Breeze-T13.3-S8" if s8 else "build/Breeze-T13.3-B1")
+dest = Path("build/Breeze-0.13.6-T13.6" if lynx else "build/Breeze-T13.6-S8" if s8 else "build/Breeze-T13.6-B1")
 dest.mkdir(parents=True, exist_ok=True)
+allowed = {"ezairkernel.bin", "SHA256.txt", "EMULATORS.md", "check_emu.py",
+           "LICENSE", "Terminus-OFL.txt", "THIRD_PARTY_NOTICES.md"}
+for item in dest.iterdir():
+    require(item.is_file() and item.name in allowed, f"Unexpected package content: {item}")
 target = dest / "ezairkernel.bin"
 require(not target.exists() or target.read_bytes() == package, "Existing release differs. Use a new version.")
 target.write_bytes(package)
@@ -75,18 +78,18 @@ digest = sha256(package).hexdigest()
 # Keep the installer instructions and stand-alone checker paired with this kernel.
 profile = "full" if lynx else "s8" if s8 else "b1"
 guide = Path("EMULATORS.md").read_text(encoding="utf-8")
-guide = guide.replace("Breeze 0.13.3 / T13.3", version.decode()).replace("Breeze-0.13.3-T13.3", dest.name)
+guide = guide.replace("Breeze 0.13.6 / T13.6", version.decode()).replace("Breeze-0.13.6-T13.6", dest.name)
 checker = Path("preview/check_emu.py").read_text(encoding="utf-8")
 checker = checker.replace('PROFILE = "full"', f'PROFILE = "{profile}"')
 if not lynx:
-    guide = guide[:guide.index("### Atari Lynx")] + guide[guide.index("## T13.3 library controls"):]
+    guide = guide[:guide.index("### Atari Lynx")] + guide[guide.index("## T13.6 library controls"):]
     guide = guide.replace(", Atari Lynx", "")
     guide = "".join(line for line in guide.splitlines(True)
                     if not line.startswith(("| Atari Lynx |", "| LodjurGBA", "| **Missing Lynx",
                                             "| **Unsupported Lynx", "Lynx also requires",
                                             "python preview/check_emu.py K:/BREEZE/EMU/lodjur")))
 if not s8:
-    guide = guide[:guide.index("### Game Gear and Master System")] + guide[guide.index("## T13.3 library controls"):]
+    guide = guide[:guide.index("### Game Gear and Master System")] + guide[guide.index("## T13.6 library controls"):]
     guide = guide.replace(", Game Gear, Master System", "")
     guide = "".join(line for line in guide.splitlines(True)
                     if not line.startswith(("| Game Gear |", "| Master System |", "| S8GBA", "| **Check Sega")))

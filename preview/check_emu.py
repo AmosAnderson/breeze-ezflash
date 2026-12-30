@@ -1,4 +1,4 @@
-"""Check local EZ-FLASH Air Breeze T13.3 emulator files without running them."""
+"""Check local EZ-FLASH Air Breeze T13.6 emulator files without running them."""
 import argparse
 import hashlib
 from pathlib import Path
@@ -6,13 +6,20 @@ import zlib
 
 PROFILE = "full"
 CODES = {"pocketnes.gba": b"PNES", "jagoombacolor.gba": b"GMBC",
-         "gggba.gba": b"GGGE", "smsgba.gba": b"SMSE",
          "s8gba.gba": b"S8GE", "lodjurgba.gba": b"LODE"}
+
+
+RELEASES = {
+    "jagoombacolor.gba": "831859a3da475ed6e91848de31450b92bf728b6a21d40d52cffd81dddc256df1",
+    "pocketnes.gba": "86eb6e690b0ff4ab089a6cb78b0bf7cab1f4e96dd8e62df2ae9325582c3673e2",
+    "s8gba.gba": "f298178119fa4aebca8021a94fc760d8ab6187231a04fa91f685dc4864c99198",
+    "lodjurgba.gba": "0f4629dc642ed3f0268fae11fd78649418ba67630a9634ee2878fc9e85964d8e",
+}
 
 
 def validate(name, data):
     name = name.lower()
-    if (PROFILE == "b1" and name in ("s8gba.gba", "gggba.gba", "smsgba.gba")) or (
+    if (PROFILE == "b1" and name == "s8gba.gba") or (
             PROFILE != "full" and name in ("lodjurgba.gba", "lynxboot.img")):
         raise ValueError(f"{name} is unavailable in the {PROFILE.upper()} kernel profile")
     size = len(data)
@@ -53,12 +60,16 @@ def main():
             with path.open("rb") as f:
                 data = f.read(262145)
             result = validate(path.name, data)
+            digest = hashlib.sha256(data).hexdigest()
+            if path.name.lower() in CODES:
+                known = digest == RELEASES.get(path.name.lower())
+                result = ("public reference" if known else "header only") + ", " + result
         except (OSError, ValueError) as exc:
             print(f"FAIL {path}  {exc}")
             failed = True
         else:
-            print(f"PASS {path}  {len(data)} bytes  {result}  SHA-256 {hashlib.sha256(data).hexdigest()}")
-    print("Checks file structure only. Verify the source and append format separately.")
+            print(f"PASS {path}  {len(data)} bytes  {result}  SHA-256 {digest}")
+    print("Verify the source and append format before use.")
     return int(failed)
 
 

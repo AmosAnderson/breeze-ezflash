@@ -1,6 +1,6 @@
-# Building and testing Breeze 0.13.3 / T13.3
+# Building and testing Breeze 0.13.6 / T13.6
 
-T13.3 is a prerelease for Air FW5. For installation and rollback see
+T13.6 is a development build for Air FW5. For installation and rollback see
 the [card guide](../EMULATORS.md#installing-and-updating). The desktop tests
 exercise simulated storage. Hardware validation is still pending.
 
@@ -40,7 +40,7 @@ python preview/build.py art-test
 python preview/test_art.py
 ```
 
-Open `build/Breeze-T13.3.gba` in mGBA for a flat sample library with
+Open `build/Breeze-T13.6.gba` in mGBA for a flat sample library with
 in-memory settings and simulated game actions. Select toggles sample
 artwork. The nested-folder tests need both the preview and the separate
 `art-test` build. They use a synthetic FAT16 volume and the production
@@ -73,14 +73,14 @@ python preview/test_profiles.py
 
 | Profile | Emulated systems | Package directory |
 | --- | --- | --- |
-| `--b1` | NES, GB and GBC | `build/Breeze-T13.3-B1/` |
-| `--s8` | B1 plus Game Gear and Master System | `build/Breeze-T13.3-S8/` |
-| Default or `--lynx` | S8 plus Atari Lynx | `build/Breeze-0.13.3-T13.3/` |
+| `--b1` | NES, GB and GBC | `build/Breeze-T13.6-B1/` |
+| `--s8` | B1 plus Game Gear and Master System | `build/Breeze-T13.6-S8/` |
+| Default or `--lynx` | S8 plus Atari Lynx | `build/Breeze-0.13.6-T13.6/` |
 
-All profiles support native GBA. Only the packaged `ezairkernel.bin` goes
-on the card. The scripts produce directories. They do not publish releases
-or create the private SD-card ZIP. Packaging refuses to overwrite a
-different kernel with the same version.
+All profiles support native GBA. Copy only `ezairkernel.bin` to the card
+root for a kernel update. Supply emulator files separately in `/BREEZE/EMU/`.
+Packaging creates local directories and refuses to overwrite a different
+kernel with the same version or include unexpected files.
 
 ## Search implementation and regression coverage
 
@@ -120,7 +120,7 @@ use synthetic ROM data to check stack initialization, IRQ row selection
 and the reset shortcut with both initial BIOS boot selector values.
 
 The accent test compares all pixels across ten screens in each theme.
-It also captures build/Accents-T13.3.png from mGBA. The columns show Lagoon,
+It also captures build/Accents-T13.6.png from mGBA. The columns show Lagoon,
 Mint and Sunrise from left to right. The header strips and paired
 highlight colors come from theme.py. The splash appears before settings
 load from the SD card and keeps the original Lagoon colors.
@@ -138,12 +138,11 @@ with the license in ../Terminus-OFL.txt. File paths still use FatFs CP936.
 
 ## External emulator loader
 
-The [T13.3 guide](../EMULATORS.md) covers the filenames, GBA header contract,
+The [T13.6 guide](../EMULATORS.md) covers the filenames, GBA header contract,
 byte layouts, game limits, save paths and legacy PocketNES RTC behavior.
-For `.gg` and `.sms`, the loader first opens the dedicated file
-(`gggba.gba` or `smsgba.gba`). Only `FR_NO_FILE` triggers a second attempt
-with `s8gba.gba`. A wrong game code, malformed header or read error stops
-the installation. The SD directory name does not select a Sega mode.
+Game Gear and Master System share s8gba.gba. The game extension
+selects the mode flag. The checker identifies known public binaries by
+SHA-256 for convenience. The kernel accepts compatible self-builds.
 
 ### Installation path
 
@@ -172,7 +171,7 @@ installer. The game opens relative to the current SD folder.
 
 ### Catalog recovery
 
-T13.3 uses the same two 128 KiB sectors. The directory at 0x7A0000 and
+T13.6 uses the same two 128 KiB sectors. The directory at 0x7A0000 and
 960-byte map at 0x7E0000 keep their FW5 offsets. The map now precedes a
 second directory. Each directory ends with its CRC32 and a format marker
 written last. The verified mirror is committed first, followed by any
@@ -204,11 +203,10 @@ controlled interruption testing.
 
 ### Tests
 
-Use a local folder containing trusted cartridge builds. In this example,
-`../SD-CARD/BREEZE/EMU` contains `pocketnes.gba`, `jagoombacolor.gba`,
-`gggba.gba`, `smsgba.gba`, `s8gba.gba` and `lodjurgba.gba`. The fixture
-supplies a synthetic Lynx BIOS. Both Sega profiles need all three Sega
-files to exercise dedicated selection, invalid pairs and legacy fallback.
+For reproducible tests, use the [public files](../EMULATORS.md#building-or-sourcing-an-emulator)
+in a local folder with the card filenames. The tests assume the reference
+file sizes and PocketNES startup timing. The full
+suite uses all four emulators and supplies a synthetic Lynx BIOS.
 
 ```powershell
 $emu = "../SD-CARD/BREEZE/EMU"
@@ -222,10 +220,10 @@ python preview/test_emu.py $emu
 
 For legacy RTC coverage, run the B1 test with a directory containing
 a 2020 PocketNES build and Jagoomba Color, followed by the optional
-2013 PocketNES file.
+2013 PocketNES file. Replace the example path with your local copy.
 
 ```powershell
-python preview/test_emu.py ../Air-tools/Breeze-SD/BREEZE/EMU ../Air-tools/T7-embedded-backup/pocketnes-2013.gba
+python preview/test_emu.py $emu "../reference/pocketnes-2013.gba"
 ```
 
 [test_emu.py](test_emu.py) makes a read-only FAT16 fixture, constructs an
@@ -236,7 +234,7 @@ with CRC32 `1C613576` only for the test executable. Hardware requires the
 real BIOS checksum. Never put a test executable on the card.
 
 Tests cover code and checksum mismatches, boot field and entry errors,
-custom builds, RTC patch selection, both block edges, split records,
+modified headers, RTC patch selection, block and allocation boundaries,
 the 256 KiB limit, image overflow, BIOS errors, a changed tail, insufficient
 space and failed verification. Test harnesses compare programmed bytes
 including padding and check that failed installs leave no new directory
@@ -259,7 +257,7 @@ separate from desktop tests.
 3. Use disposable games and saves to test install, verification, launch,
    save backup, reload, deletion and gap reuse. Check Mode B ownership
    after changing the display order. Verify native reset and cheat controls.
-4. Test dedicated and fallback Sega loading with separately named installs.
+4. Install one game for each Sega system using the same S8GBA file.
    Check timing, sound, controls and battery saves on the cartridge.
 
 ## Packaging

@@ -2,7 +2,7 @@
 
 Keep this file with `LICENSE` and `Terminus-OFL.txt` when distributing a
 Breeze kernel package. The build references below identify the dependencies
-used for Breeze T13.3. Older builds have their own component versions.
+used for Breeze T13.6. Older builds have their own component versions.
 
 ## EZ-FLASH Air kernel
 

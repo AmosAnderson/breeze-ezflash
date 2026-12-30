@@ -3,7 +3,7 @@ from PIL import Image
 import mgba
 from mgba import press, dll
 
-mgba.load(bytearray(Path('build/Breeze-T13.3.gba').read_bytes()))
+mgba.load(bytearray(Path('build/Breeze-T13.6.gba').read_bytes()))
 def snap(name):
  data,w,h,pitch=mgba.frame
  fmt=mgba.fmt
@@ -94,7 +94,7 @@ snap('Installed')
 
 dll.retro_unload_game()
 def setup(fail=False):
- rom=bytearray(Path('build/Breeze-T13.3.gba').read_bytes())
+ rom=bytearray(Path('build/Breeze-T13.6.gba').read_bytes())
  if fail:rom[0xffff0:0xffff4]=b'FAIL'
  mgba.load(rom)
  mgba.run(74)

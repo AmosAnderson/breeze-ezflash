@@ -1167,7 +1167,7 @@ static void quick(int *page,unsigned idx,int count) {
             const char *file=item(*page,idx);
             int nor=*page==NOR_list ? view[idx] : installed(file);
             u32 expected=Check_file_type((char*)file) ? 65536 : BZ_UNKNOWN_SIZE;
-            if(nor>=0)expected=Get_savefilesize(pNorFS[nor].reserved1 ? 0xee : pNorFS[nor].savemode);
+            if(nor>=0)expected=Get_savefilesize(pNorFS[nor].reserved1 && pNorFS[nor].savemode ? 0xee : pNorFS[nor].savemode);
             bzSaveRestore(file,expected);
         }
     }
