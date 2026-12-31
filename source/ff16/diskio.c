@@ -143,9 +143,9 @@ DRESULT disk_read (
 	}
 
 	return RES_PARERR;*/
-	DRESULT res;
-	res = Read_SD_sectors(sector, count, buff);
-	return res;
+	if (pdrv || !count || count > 0xffff || sector > 0xffffffffUL - (count - 1))
+        return RES_PARERR;
+    return Read_SD_sectors(sector, count, buff) ? RES_ERROR : RES_OK;
 }
 
 
@@ -196,9 +196,9 @@ DRESULT disk_write (
 	}
 
 	return RES_PARERR;*/
-	DRESULT res;
-	res = Write_SD_sectors(sector, count, buff);
-	return res;
+	if (pdrv || !count || count > 0xffff || sector > 0xffffffffUL - (count - 1))
+        return RES_PARERR;
+    return Write_SD_sectors(sector, count, buff) ? RES_ERROR : RES_OK;
 }
 
 #endif

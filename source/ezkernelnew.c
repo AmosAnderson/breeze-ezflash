@@ -21,6 +21,7 @@
 #include "NORflash_OP.h"
 #include "lang.h"
 #include "breeze.h"
+#include "game_format.h"
 #include "GBApatch.h"
 #include "showcht.h"
 #include "helpwindow.h"
@@ -48,14 +49,11 @@ u16 gl_engine_sel;
 
 
 u16 gl_show_Thumbnail;
-u16 gl_ingame_RTC_open_status;
 
 
 u8 __attribute__((aligned(4)))GAMECODE[4];
 
 FATFS EZcardFs;
-FILINFO fileinfo;
-DIR dir;
 FIL gfile;
 
 u16 gl_reset_on;
@@ -127,7 +125,6 @@ void Show_ICON_filename_NOR(u32 show_offset,u32 file_select)
 	u16 name_color = gl_color_text;	
 	u32 y_offset= 20;	
 	u32 char_num=32;
-	u32 filesize;
 	
 	
 	if(game_total_NOR<10)
@@ -153,7 +150,7 @@ void Show_ICON_filename_NOR(u32 show_offset,u32 file_select)
 		DrawHZText12(pNorFS[show_offset+line].filename, char_num, 1+16, y_offset + line*14, name_color,1);
 		
 				
-		filesize = Get_file_size_NOR(show_offset, line,msg);		
+		Get_file_size_NOR(show_offset, line,msg);
 		DrawHZText12(msg,0,208,y_offset + line*14, name_color,1);
 
 	}
@@ -162,7 +159,7 @@ void Show_ICON_filename_NOR(u32 show_offset,u32 file_select)
 void Show_free_space(void)
 {
 	char msg[20];
-	sprintf(msg,"[%s%dM]",gl_free,(0x8000000-gl_norOffset)/0x100000);
+	sprintf(msg,"[%s%luM]",gl_free,(0x8000000-gl_norOffset)/0x100000);
 	DrawHZText12(msg,0,175,3, gl_color_text,1);	
 }
 //---------------------------------------------------------------------------------
@@ -362,9 +359,9 @@ void CheckSwitch(void)
 
 // Breeze reads external emulators only during NOR installation.
 #ifdef BREEZE_LYNX
-enum { EMU_GG=4, EMU_SMS=5, EMU_LYNX=6, EMU_LAST=EMU_LYNX };
+enum { EMU_LAST=EMU_LYNX };
 #elif defined(BREEZE_S8)
-enum { EMU_GG=4, EMU_SMS=5, EMU_LAST=EMU_SMS };
+enum { EMU_LAST=EMU_SMS };
 #else
 enum { EMU_LAST=3 };
 #endif
@@ -480,7 +477,8 @@ u32 IWRAM_CODE LoadEMU2NOR(TCHAR *filename, u32 NORaddress,u32 is_EMU)
 {
     FM_NOR_FS entry = {0};
     FIL core;
-    if (is_EMU<1 || is_EMU>EMU_LAST || strlen(filename)>=sizeof entry.filename) return 1;
+    if (is_EMU<1 || is_EMU>EMU_LAST || bzStoredType(filename)!=is_EMU ||
+        strlen(filename)>=sizeof entry.filename) return 1;
     char key[104];
     if(!bzSaveName(key,filename)) return 8;
     norFailure.operation=NOR_NONE;
@@ -695,23 +693,9 @@ void SD_list_L_START(u32 off,u32 pos,u32 dirs) {
         bzNotice("Delete failed","Check the microSD");
 }
 u32 Check_file_type(TCHAR *s) {
-    const char *ext=strrchr(s,'.');
-    if(ext && ext!=s){
-        if(!strcasecmp(ext,".gba"))return 0;
-        if(!strcasecmp(ext,".gbc"))return 1;
-        if(!strcasecmp(ext,".gb"))return 2;
-        if(!strcasecmp(ext,".nes"))return 3;
-#ifdef BREEZE_LYNX
-        if(!strcasecmp(ext,".lnx"))return EMU_LYNX;
-#endif
-#ifdef BREEZE_S8
-        if(!strcasecmp(ext,".gg"))return EMU_GG;
-        if(!strcasecmp(ext,".sms"))return EMU_SMS;
-#endif
-    }
-    return 255;
+    u32 type=bzStoredType(s);
+    return type<=EMU_LAST ? type : 255;
 }
-
 void Show_error_num(u8 error_num)
 {
 	char msg[50];
@@ -748,26 +732,15 @@ void Show_error_num(u8 error_num)
 }
 //---------------------------------------------------------------------------------
 // Unknown native modes have a launch fallback, never a verified transfer size.
-static u32 saveSize(BYTE mode) {
-    switch(mode) {
-        case 0x00: return 0;
-        case 0x11: return 32768;
-        case 0x21: return 512;
-        case 0x22: case 0x23: return 8192;
-        case 0x32: case 0x33: return 65536;
-        case 0x31: return 131072;
-        default: return BZ_UNKNOWN_SIZE;
-    }
-}
 u32 bzManualSaveSize(u32 index) {
     if(index>=game_total_NOR || index>=MAX_NOR || nor_error)return BZ_UNKNOWN_SIZE;
     if(pNorFS[index].reserved1)return pNorFS[index].savemode ? 65536 : 0;
-    return saveSize(pNorFS[index].savemode);
+    return bzNativeSize(pNorFS[index].savemode);
 }
 u8 Process_savefile(u32 is_EMU,TCHAR *pfilename,u32 gamefilesize,BYTE saveMODE)
 {
 	u32 res;
-    u32 savefilesize=is_EMU ? 65536 : saveSize(saveMODE);
+    u32 savefilesize=is_EMU ? 65536 : bzNativeSize(saveMODE);
     if(savefilesize==BZ_UNKNOWN_SIZE)savefilesize=65536; // Legacy homebrew launch default
     TCHAR savfilename[104];
     if(is_EMU && strlen(pfilename)>96) {
@@ -776,14 +749,15 @@ u8 Process_savefile(u32 is_EMU,TCHAR *pfilename,u32 gamefilesize,BYTE saveMODE)
     }
     if(savefilesize) {
         if(f_chdir(SAVER_FOLDER)!=FR_OK || !bzSaveName(savfilename,pfilename)) return 2;
-        if(!bzPrepareSave(savfilename,pfilename)) return 7;
+        if(!bzPrepareSave(savfilename,pfilename,savefilesize)) return 7;
         res=f_open(&gfile,savfilename,FA_READ);
         if(res==FR_OK) {
-            u32 actual=f_size(&gfile);
+            FSIZE_t actual=f_size(&gfile);
             if(f_close(&gfile)!=FR_OK) return 4;
             if(actual!=savefilesize) {
                 char detail[42];
-                sprintf(detail,"%lu bytes, need %lu",actual,savefilesize);
+                if(actual>0xffffffffUL) strcpy(detail,"Save is 4 GiB or larger");
+                else sprintf(detail,"%lu bytes, need %lu",(u32)actual,savefilesize);
                 bzNotice("Save size mismatch",detail);
                 return 7;
             }
@@ -792,11 +766,7 @@ u8 Process_savefile(u32 is_EMU,TCHAR *pfilename,u32 gamefilesize,BYTE saveMODE)
             if(!bzCreate(savfilename,savefilesize)) return 5;
         } else return 4;
         if(!bzLoad(savfilename,savefilesize))return 4;
-        memset(SAV_info_buffer,0,sizeof SAV_info_buffer);
-        SAV_info_buffer[0]=0x11;
-        SAV_info_buffer[1]=savefilesize>>9;
-        strcpy((char*)&SAV_info_buffer[2],savfilename);
-        if(!Save_sav_info(SAV_info_buffer,0x200)) {
+        if(!bzMarkPending(savfilename,savefilesize)) {
             bzNotice("Save marker write failed","Launch stopped. Check cartridge.");
             return 7;
         }
@@ -898,7 +868,7 @@ void Boot_NOR_game(u32 show_offset,	u32 file_select,u32 key_L)
 
 // Mode B boots from the first physical page, even when the catalog has gaps.
 int bzOwnsFram(u32 index) {
-    return !nor_error && index<game_total_NOR && (!pNorFS[index].reserved1 || pNorFS[index].savemode) && pNorFS[index].rompage==(First_game_address>>17);
+    return !nor_error && index<MAX_NOR && index<game_total_NOR && (!pNorFS[index].reserved1 || pNorFS[index].savemode) && pNorFS[index].rompage==(First_game_address>>17);
 }
 u8 NOR_list_MENU(u32 show_offset,	u32 file_select)
 {
@@ -1000,6 +970,7 @@ u8 NOR_list_MENU(u32 show_offset,	u32 file_select)
 // percentage visible and keep the report on screen until B is released.
 static void Show_NOR_error(u32 result)
 {
+    if(result==14){bzNotice("Invalid GBA header","Check the game file");return;}
     NorFailure f=norFailure;
     if((result==1 || result==4) && f.operation!=NOR_NONE) {
         char line[40];
@@ -1082,7 +1053,10 @@ u8 SD_list_MENU(u32 show_offset,	u32 file_select,u32 play_re )
 		MENU_max = 0;
 	}
 	else{ //gba file
-		res=f_chdir(currentpath);//can open  re list game
+		if(f_chdir(currentpath)!=FR_OK) {
+            bzNotice("Cannot open folder","Check the microSD");
+            return 0;
+        }
 		havecht = Check_cheat_file(pfilename);	
 		old_Save_num = Check_mde_file(pfilename);
         if(old_Save_num==0xff) {

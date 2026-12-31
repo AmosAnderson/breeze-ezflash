@@ -6,14 +6,14 @@ import struct
 import subprocess
 import mgba
 
-base = Path('../Air-tools')
-gcc = next(base.glob('xpack-*/bin/arm-none-eabi-gcc.exe'))
+from air_tools import base, compiler
+gcc = compiler()
 elf = Path('build/addon-test.elf')
 rom = elf.with_suffix('.gba')
 objcopy = gcc.with_name('arm-none-eabi-objcopy.exe')
 subprocess.run([
     gcc, '-mcpu=arm7tdmi', '-mthumb', '-mthumb-interwork', '-Os', '-ffunction-sections',
-    '-fdata-sections', '-I../Air-tools/libgba/include', '-Isource/ff16', '-Isource',
+    '-fdata-sections', '-I'+str(base/'libgba/include'), '-Isource/ff16', '-Isource',
     '-Wl,--defsym=end=__end__', '-specs=build/gba.specs', '-specs=nosys.specs',
     base / 'devkitarm-crtls/gba_crt0.s', 'preview/addon_test.c', 'source/GBApatch.c',
     'source/gba_reset_cheat_patch.s', '-o', elf,

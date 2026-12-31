@@ -26,12 +26,12 @@ extern u8 NOR_FAT_buffer[NOR_FAT_SIZE]EWRAM_BSS;
 // --------------------------------------------------------------------
 void IWRAM_CODE SetSDControl(u16  control)
 {
-	*(u16 *)0x9fe0000 = 0xd200;
-	*(u16 *)0x8000000 = 0x1500;
-	*(u16 *)0x8020000 = 0xd200;
-	*(u16 *)0x8040000 = 0x1500;
-	*(u16 *)0x9400000 = control;
-	*(u16 *)0x9fc0000 = 0x1500;
+	*(vu16 *)0x9fe0000 = 0xd200;
+	*(vu16 *)0x8000000 = 0x1500;
+	*(vu16 *)0x8020000 = 0xd200;
+	*(vu16 *)0x8040000 = 0x1500;
+	*(vu16 *)0x9400000 = control;
+	*(vu16 *)0x9fc0000 = 0x1500;
 }
 // --------------------------------------------------------------------
 void IWRAM_CODE SD_Enable(void)
@@ -80,7 +80,7 @@ u32 IWRAM_CODE Read_SD_sectors(u32 address,u16 count,u8* SDbuffer)
 {
 	SD_Enable();
 	
-	u16 i;
+	u32 i;
 	u16 blocks;
 	u32 res;
 	u32 times=2;
@@ -123,7 +123,7 @@ u32 IWRAM_CODE Write_SD_sectors(u32 address,u16 count, const u8* SDbuffer)
 {
 	SD_Enable();
 	SD_Read_state();
-	u16 i;
+	u32 i;
 	u16 blocks;
 	u32 res;
 	for(i=0;i<count;i+=4)
@@ -177,12 +177,12 @@ void IWRAM_CODE SetRompage_MODE(u16 page,u16 MODE)
 // --------------------------------------------------------------------
 void  IWRAM_CODE SetbufferControl(u16  control)
 {
-	*(u16 *)0x9fe0000 = 0xd200;
-	*(u16 *)0x8000000 = 0x1500;
-	*(u16 *)0x8020000 = 0xd200;
-	*(u16 *)0x8040000 = 0x1500;
-	*(u16 *)0x9420000 = control;//A1
-	*(u16 *)0x9fc0000 = 0x1500;
+	*(vu16 *)0x9fe0000 = 0xd200;
+	*(vu16 *)0x8000000 = 0x1500;
+	*(vu16 *)0x8020000 = 0xd200;
+	*(vu16 *)0x8040000 = 0x1500;
+	*(vu16 *)0x9420000 = control;//A1
+	*(vu16 *)0x9fc0000 = 0x1500;
 }
 // --------------------------------------------------------------------
 void IWRAM_CODE SetPSRampage(u16 page)
@@ -248,11 +248,12 @@ void IWRAM_CODE Send_FATbuffer(u32*buffer,u32 mode)
 #define	RESET_SOUND		 	(1<<6)	/*!< Reset Sound registers				*/
 #define	RESET_OTHER		 	(1<<7)	/*!< all other registers				*/
 // --------------------------------------------------------------------
-extern u16 gl_ingame_RTC_open_status;
+
 
 void IWRAM_CODE SetRompageWithHardReset(u16 page,u32 bootmode)
 {
-	Set_RTC_status(gl_ingame_RTC_open_status);
+	// Keep the clock available across the OS-to-game handoff.
+	Set_RTC_status(1);
 	SetRompage_MODE(page,SYSTEM_MODE_GAME);
 	RegisterRamReset(RESET_EWRAM|RESET_PALETTE| RESET_VRAM|RESET_OAM |RESET_SIO | RESET_SOUND | RESET_OTHER);
 	if(bootmode==1){
@@ -268,7 +269,7 @@ void IWRAM_CODE ReadSram(u32 address, u8* data , u32 size )
 	register unsigned int i ;
 	for(i=0;i<size;i++)
 	{
-		data[i]=*(u8*)(address+i);			
+		data[i]=*(vu8*)(address+i);
 	}
 }
 // --------------------------------------------------------------------
@@ -453,12 +454,12 @@ u8 IWRAM_CODE Get_NOR_FAT_info(u32 offset)
 // --------------------------------------------------------------------
 void IWRAM_CODE SetSPIControl(u16  control)
 {
-	*(u16 *)0x9fe0000 = 0xd200;
-	*(u16 *)0x8000000 = 0x1500;
-	*(u16 *)0x8020000 = 0xd200;
-	*(u16 *)0x8040000 = 0x1500;
-	*(u16 *)0x9660000 = control;
-	*(u16 *)0x9fc0000 = 0x1500;
+	*(vu16 *)0x9fe0000 = 0xd200;
+	*(vu16 *)0x8000000 = 0x1500;
+	*(vu16 *)0x8020000 = 0xd200;
+	*(vu16 *)0x8040000 = 0x1500;
+	*(vu16 *)0x9660000 = control;
+	*(vu16 *)0x9fc0000 = 0x1500;
 }
 // --------------------------------------------------------------------
 void IWRAM_CODE SPI_Enable(void)
@@ -484,12 +485,12 @@ u16 IWRAM_CODE Read_FPGA_ver(void)
 // --------------------------------------------------------------------
 void IWRAM_CODE SetSPIWrite(u16  control)
 {
-	*(u16 *)0x9fe0000 = 0xd200;
-	*(u16 *)0x8000000 = 0x1500;
-	*(u16 *)0x8020000 = 0xd200;
-	*(u16 *)0x8040000 = 0x1500;
-	*(u16 *)0x9680000 = control;
-	*(u16 *)0x9fc0000 = 0x1500;
+	*(vu16 *)0x9fe0000 = 0xd200;
+	*(vu16 *)0x8000000 = 0x1500;
+	*(vu16 *)0x8020000 = 0xd200;
+	*(vu16 *)0x8040000 = 0x1500;
+	*(vu16 *)0x9680000 = control;
+	*(vu16 *)0x9fc0000 = 0x1500;
 }
 // --------------------------------------------------------------------
 void IWRAM_CODE SPI_Write_Enable(void)
@@ -504,12 +505,12 @@ void IWRAM_CODE SPI_Write_Disable(void)
 // --------------------------------------------------------------------
 void IWRAM_CODE Set_RTC_status(u16  status)
 {
-	*(u16 *)0x9fe0000 = 0xd200;
-	*(u16 *)0x8000000 = 0x1500;
-	*(u16 *)0x8020000 = 0xd200;
-	*(u16 *)0x8040000 = 0x1500;
-	*(u16 *)0x96A0000 = status;
-	*(u16 *)0x9fc0000 = 0x1500;
+	*(vu16 *)0x9fe0000 = 0xd200;
+	*(vu16 *)0x8000000 = 0x1500;
+	*(vu16 *)0x8020000 = 0xd200;
+	*(vu16 *)0x8040000 = 0x1500;
+	*(vu16 *)0x96A0000 = status;
+	*(vu16 *)0x9fc0000 = 0x1500;
 }
 // --------------------------------------------------------------------
 // --------------------------------------------------------------------

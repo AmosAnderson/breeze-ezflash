@@ -271,6 +271,9 @@ static u32 scanTest(void) {
 static u32 nativeTest(void) {
     int stuck=*(vu16*)(FlashBase_S98+0x3fffe)!=0xffff;
     mode=0;
+    if(Loadfile2NOR("GAME.GBA",0,0,0xff)!=1 ||
+       Loadfile2NOR("GAME.GB",0,0,0)!=1 ||
+       Loadfile2NOR("GAME.GBA",0,2,0)!=1)return __LINE__;
     for(unsigned i=0;i<3;i++) {
         writes=erased=programmed=0;
         stopAt=i==1 ? 2 : 0;

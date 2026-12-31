@@ -11,8 +11,9 @@ Run from the kernel repository root in Windows PowerShell. Use Python
 inputs and invokes the repository's `Link_kernel_image.exe` for packaging.
 The original vendor Makefile omits Breeze artwork.
 
-Place the local toolchain beside the checkout. The build looks for the
-first matching `xpack-*` directory. The tested layout is
+Place the local toolchain beside the checkout or set
+`$env:BREEZE_TOOLS` to the full path of your Air-tools directory.
+The build uses the first matching compiler in sorted `xpack-*` order. The tested layout is
 
 ```text
 parent/

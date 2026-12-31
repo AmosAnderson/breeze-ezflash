@@ -6,4 +6,3 @@ set LIBGBA=/c/devkitPro/libgba
 make  clean
 
 pause
-build.bat

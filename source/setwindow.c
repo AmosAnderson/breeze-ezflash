@@ -17,7 +17,6 @@
 //extern const unsigned char __attribute__((aligned(4)))gImage_SET[76800];
 //extern u16 gl_engine_sel;
 extern u16 gl_show_Thumbnail;
-//extern u16 gl_ingame_RTC_open_status;
 extern u16 gl_auto_save_sel;
 extern u16 gl_ModeB_init;
 

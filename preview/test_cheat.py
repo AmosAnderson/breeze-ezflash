@@ -5,13 +5,13 @@ import struct
 import subprocess
 import mgba
 
-base = Path('../Air-tools')
-gcc = next(base.glob('xpack-*/bin/arm-none-eabi-gcc.exe'))
+from air_tools import base, compiler
+gcc = compiler()
 elf = Path('build/cheat-test.elf')
 rom = elf.with_suffix('.gba')
 subprocess.run([
     gcc, '-mcpu=arm7tdmi', '-mthumb', '-mthumb-interwork', '-Os', '-ffunction-sections',
-    '-fdata-sections', '-I../Air-tools/libgba/include', '-Isource/ff16', '-Isource',
+    '-fdata-sections', '-I'+str(base/'libgba/include'), '-Isource/ff16', '-Isource',
     '-Wl,--defsym=end=__end__', '-specs=build/gba.specs', '-specs=nosys.specs',
     base / 'devkitarm-crtls/gba_crt0.s', 'preview/cheat_test.c', '-o', elf,
 ], check=True)

@@ -4,6 +4,7 @@
 #include "ezkernel.h"
 #include "Ezcard_OP.h"
 #include "breeze.h"
+#include "game_format.h"
 #include "draw.h"
 
 extern u16 gl_auto_save_sel, SAV_info_buffer[];
@@ -31,20 +32,13 @@ int bzSaveName(char *s,const char *game) {
     if(n<4 || n>=100) return 0;
     strcpy(s,game);
     char *ext=strrchr(s,'.');
-    if (!ext || ext==s) return 0;
-    if (!strcasecmp(ext,".gba")) strcpy(ext,".sav");
-    else if (!strcasecmp(ext,".gb") || !strcasecmp(ext,".gbc") || !strcasecmp(ext,".nes")
-#ifdef BREEZE_S8
-             || !strcasecmp(ext,".gg") || !strcasecmp(ext,".sms")
-#ifdef BREEZE_LYNX
-             || !strcasecmp(ext,".lnx")
-#endif
-#endif
-    ) {
+    u32 type=bzStoredType(game);
+    if(type==255)return 0;
+    if(!type) strcpy(ext,".sav");
+    else {
         if (n>96) return 0;
         strcpy(s+n,".esv");
     }
-    else return 0;
     return valid(s);
 }
 
@@ -94,23 +88,25 @@ static int sizeOK(u32 size) {
     return size && size<=LIMIT && !(size&511);
 }
 // Always reopen and compare the full staged file before rotating the live one.
-enum TransferMode { LOAD_BYTES, COMPARE_BYTES, CHECK_BLANK };
+enum TransferMode { LOAD_BYTES, COMPARE_BYTES };
+enum TransferResult { IO_ERROR, IDENTICAL, DIFFERENT };
 static int transfer(const char *p,u32 n,enum TransferMode mode,int *blank) {
     FIL f;
     u8 sector[512] __attribute__((aligned(4)));
     if(f_open(&f,p,FA_READ)!=FR_OK) return 0;
     int ok=f_size(&f)==n && sizeOK(n);
+    int result=IDENTICAL;
     u8 all=255,any=0;
     for(u32 i=0;ok && i<n;i+=512) {
         UINT got;
         ok=f_read(&f,sector,512,&got)==FR_OK && got==512;
         if(!ok) break;
-        if(mode==COMPARE_BYTES) ok=!memcmp(pReadCache+i,sector,512);
-        else if(mode==LOAD_BYTES) memcpy(pReadCache+i,sector,512);
+        if(mode==LOAD_BYTES) memcpy(pReadCache+i,sector,512);
+        else if(memcmp(pReadCache+i,sector,512)) result=DIFFERENT;
         if(blank) for(int j=0;j<512;j++){all&=sector[j]; any|=sector[j];}
     }
     if(blank) *blank=(all==255 || !any);
-    return f_close(&f)==FR_OK && ok;
+    return f_close(&f)==FR_OK && ok ? result : IO_ERROR;
 }
 static u32 length(const char *path) {
     FILINFO st;
@@ -127,9 +123,20 @@ static void paths(SavePaths p,const char *s) {
 // Preflight every name before touching SRAM or changing any directory entries.
 static int inspect(SavePaths p) {
     int found=0;
+    DWORD starts[FILE_COUNT]={0};
     for(int i=0;i<FILE_COUNT;i++) {
         int state=bzFileStatus(p[i]);
         if(state<0) return -1;
+        if(!state)continue;
+        // FatFs registers the destination before removing the source. A
+        // power cut in f_rename can leave two entries for the same chain.
+        // Never unlink either entry or start another rotation in that state.
+        FIL f;
+        if(f_open(&f,p[i],FA_READ)!=FR_OK)return -1;
+        starts[i]=f.obj.sclust;
+        int invalid=f_size(&f) && starts[i]<2;
+        if(f_close(&f)!=FR_OK || invalid)return -1;
+        for(int j=0;j<i;j++)if(starts[i] && starts[i]==starts[j])return -1;
         found|=state<<i;
     }
     return found;
@@ -160,18 +167,31 @@ static int settle(SavePaths p,const char *s,int found) {
 static int emulated(const char *s) {
     return !strcasecmp(s+strlen(s)-4,".esv");
 }
-static int recover(SavePaths p,const char *s,int found) {
-    if(!settle(p,s,found)) return 0;
-    if((found&((1<<LIVE_FILE)|(1<<PREVIOUS))) || !(found&(1<<SLOT1))) return 1;
-    // Older kernels moved the live file straight to slot 1 before publishing.
-    u32 n=length(p[1]);
-    return sizeOK(n) && (!emulated(s) || n==65536) && f_rename(p[1],p[0])==FR_OK;
+static int compatible(const char *s,u32 n,u32 expected) {
+    if(!expected || !sizeOK(n)) return 0;
+    if(emulated(s)) return n==65536 && (expected==BZ_UNKNOWN_SIZE || expected==65536);
+    if(expected!=BZ_UNKNOWN_SIZE) return n==expected;
+    return n==512 || n==8192 || n==32768 || n==65536 || n==131072;
 }
-int bzRecover(const char *s) {
+static int recover(SavePaths p,const char *s,int found,u32 expected) {
+    if(found<0) return 0;
+    // Previous is the interrupted live save. Older kernels used slot 1.
+    // Check the candidate before moving it or archiving a staged file.
+    int source=(found&(1<<PREVIOUS)) ? PREVIOUS : SLOT1;
+    int missing=!(found&(1<<LIVE_FILE));
+    if(missing && (found&(1<<source)) && !compatible(s,length(p[source]),expected)) return 0;
+    if(!settle(p,s,found)) return 0;
+    return !missing || source==PREVIOUS || !(found&(1<<SLOT1)) ||
+           f_rename(p[SLOT1],p[LIVE_FILE])==FR_OK;
+}
+static int recoverForSize(const char *s,u32 expected) {
     if(!valid(s)) return 0;
     SavePaths p;
     paths(p,s);
-    return recover(p,s,inspect(p));
+    return recover(p,s,inspect(p),expected);
+}
+int bzRecover(const char *s) {
+    return recoverForSize(s,BZ_UNKNOWN_SIZE);
 }
 static int rotate(SavePaths p,int found) {
     if((found&(1<<SLOT3)) && f_unlink(p[3])!=FR_OK) return 0;
@@ -195,14 +215,17 @@ static int commit(const char *s,u32 n,enum SaveIntent intent) {
     if(mismatch && intent!=RESTORE) return 0;
     if(live && !mismatch) {
         int blank;
-        int same=transfer(p[0],n,COMPARE_BYTES,NULL);
-        if(same) return 1;
-        // Distinguish a mismatch from a read error and reject erased SRAM.
-        if(!transfer(p[0],n,CHECK_BLANK,&blank)) return 0;
+        int comparison=transfer(p[0],n,COMPARE_BYTES,&blank);
+        if(comparison==IO_ERROR)return 0;
+        if(comparison==IDENTICAL)return 1;
         u32 j=0;
         while(j<n && pReadCache[j]==pReadCache[0]) ++j;
         if(intent==BACKUP && !blank && j==n && (pReadCache[0]==0 || pReadCache[0]==255)) return 0;
     }
+    // A stuck selector and legitimately repeated banks look identical.
+    // Require consent only when this would actually publish a new file.
+    if(intent==BACKUP && n==LIMIT && !memcmp(pReadCache,pReadCache+65536,65536) &&
+       !bzConfirmFile("Both FRAM banks identical","Check cartridge. Back up anyway?",s))return 0;
     FIL f;
     if(f_open(&f,p[NEW_FILE],FA_CREATE_NEW|FA_WRITE)!=FR_OK) return 0;
     int ok=1;
@@ -217,16 +240,20 @@ static int commit(const char *s,u32 n,enum SaveIntent intent) {
         if(creating) f_unlink(p[NEW_FILE]);
         return 0;
     }
-    if(!transfer(p[NEW_FILE],n,COMPARE_BYTES,NULL)) return 0;
+    if(transfer(p[NEW_FILE],n,COMPARE_BYTES,NULL)!=IDENTICAL) return 0;
     // Publication precedes rotation, even when restoring slot 3. Nothing in
     // history is expendable until the replacement is live.
     if(live && f_rename(p[0],p[PREVIOUS])!=FR_OK) return 0;
     if(f_rename(p[NEW_FILE],p[0])!=FR_OK) {
-        if(live) f_rename(p[PREVIOUS],p[0]); // settle retries on the next boot
+        // A failed rename may already have published the new directory entry.
+        // Reinspect before moving anything, even for rollback.
+        int after=inspect(p);
+        if(live && after>=0 && !(after&1) && (after&(1<<PREVIOUS)))
+            f_rename(p[PREVIOUS],p[0]);
         return 0;
     }
     if(live && (mismatch || !rotate(p,found))) {
-        if(!keepInterrupted(p[PREVIOUS],s))
+        if(inspect(p)<0 || !keepInterrupted(p[PREVIOUS],s))
             bzNotice("Live save updated","Older file kept in Previous");
         else if(!mismatch)
             bzNotice("Live save updated","Older file kept in Interrupted");
@@ -239,8 +266,19 @@ int bzCreate(const char *s,u32 n) {
     memset(pReadCache,255,n);
     return commit(s,n,CREATE);
 }
+static int verifyFram(u32 n) {
+    u8 sector[512] __attribute__((aligned(4)));
+    int ok=1;
+    for(u32 i=0;i<n;i+=512) {
+        if(!(i&65535)) SetRampage(i ? 0x10 : 0);
+        ReadSram(SRAMSaver+(i&65535),sector,512);
+        if(memcmp(pReadCache+i,sector,512)) { ok=0; break; }
+    }
+    SetRampage(0);
+    return ok;
+}
 int bzBackup(const char *s,u32 n) {
-    if(!sizeOK(n) || !bzRecover(s)) return 0;
+    if(!sizeOK(n) || !recoverForSize(s,n)) return 0;
     SetRampage(0);
     ReadSram(SRAMSaver,pReadCache,n>65536 ? 65536 : n);
     if(n>65536) {
@@ -248,7 +286,7 @@ int bzBackup(const char *s,u32 n) {
         ReadSram(SRAMSaver,pReadCache+65536,n-65536);
         SetRampage(0);
     }
-    return commit(s,n,BACKUP);
+    return verifyFram(n) && commit(s,n,BACKUP);
 }
 // A T9 save for Alpha.gb.nes has the same name as the T10 save for Alpha.gb.
 // Only use an existing full-name file or history after identifying its owner.
@@ -302,14 +340,14 @@ static int migrate(SavePaths p,const char *s,const char *game) {
     }
     return 1;
 }
-static int prepare(const char *s,const char *game,int backingUp) {
+static int prepare(const char *s,const char *game,u32 expected,int backingUp) {
     if(!valid(s)) return 0;
     SavePaths p;
     paths(p,s);
     int found=inspect(p);
     if(found<0) { bzNotice("Save name conflict or SD error",s); return 0; }
     if(found && !claim(s,found)) return 0;
-    if(!recover(p,s,found)) { bzNotice("Save recovery failed","Check the microSD card"); return 0; }
+    if(!recover(p,s,found,expected)) { bzNotice("Save recovery failed","Check the microSD card"); return 0; }
     if(found&((1<<LIVE_FILE)|(1<<PREVIOUS)|(1<<SLOT1))) return 1;
     if(found&((1<<SLOT2)|(1<<SLOT3))) {
         // A fresh FRAM backup publishes a live file without rotating history.
@@ -323,12 +361,12 @@ static int prepare(const char *s,const char *game,int backingUp) {
     if(!migrate(p,s,game)) return 0;
     return found || claim(s,0);
 }
-int bzPrepareSave(const char *s,const char *game) {
-    return prepare(s,game,0);
+int bzPrepareSave(const char *s,const char *game,u32 expected) {
+    return prepare(s,game,expected,0);
 }
 static int loadSave(const char *s,u32 n,int manual) {
     SetRampage(0);
-    if(!sizeOK(n) || !bzRecover(s)) return 0;
+    if(!sizeOK(n) || !recoverForSize(s,n)) return 0;
     char live[132];
     sprintf(live,LIVE "%s",s);
     int blank=0;
@@ -344,15 +382,7 @@ static int loadSave(const char *s,u32 n,int manual) {
     }
     // Check bank zero *after* writing bank one, so a stuck bank selector
     // cannot turn a partial write into a successful launch and pending backup.
-    u8 sector[512] __attribute__((aligned(4)));
-    int ok=1;
-    for(u32 i=0;i<n;i+=512) {
-        if(!(i&65535)) SetRampage(i ? 0x10 : 0);
-        ReadSram(SRAMSaver+(i&65535),sector,512);
-        if(memcmp(pReadCache+i,sector,512)) { ok=0; break; }
-    }
-    SetRampage(0);
-    return ok;
+    return verifyFram(n);
 }
 int bzLoad(const char *s,u32 n) {
     return loadSave(s,n,0);
@@ -372,18 +402,12 @@ int bzFramTransfer(u32 index,u8 op) {
     }
     int backup=op==OP_SAVE;
     if(!bzConfirm(backup?"Back up FRAM to SD?":"Load save into FRAM?",name))return 0;
-    if(!prepare(name,game,backup))return 0;
+    if(!prepare(name,game,n,backup))return 0;
     if(backup)Bank_Switching(0);
     int result=backup?bzBackup(name,n):loadSave(name,n,1);
     if(result<0)return 0; // Cancelled at the blank-file warning.
     bzNotice(result?(backup?"Save backed up":"Save loaded"):"Save operation failed",name);
     return result;
-}
-static int compatible(const char *s,u32 n,u32 expected) {
-    if(!expected || !sizeOK(n)) return 0;
-    if(emulated(s)) return n==65536 && (expected==BZ_UNKNOWN_SIZE || expected==65536);
-    if(expected!=BZ_UNKNOWN_SIZE) return n==expected;
-    return n==512 || n==8192 || n==32768 || n==65536 || n==131072;
 }
 int bzRestoreSlot(const char *s,int slot,u32 expected) {
     if(!valid(s) || slot<1 || slot>3) return 0;
@@ -432,7 +456,7 @@ void bzSaveRestore(const char *game,u32 expected) {
                 continue;
             }
             int blank;
-            if(!transfer(p[row],n,CHECK_BLANK,&blank)) { bzNotice("Cannot read backup",s); continue; }
+            if(!transfer(p[row],n,LOAD_BYTES,&blank)) { bzNotice("Cannot read backup",s); continue; }
             int unknown=expected==BZ_UNKNOWN_SIZE;
             if(unknown && !bzConfirmFile("GBA save size unverified","Restore without verified size?",game)) continue;
             int live=(found&(1<<LIVE_FILE)) ? LIVE_FILE : PREVIOUS;
@@ -442,24 +466,61 @@ void bzSaveRestore(const char *game,u32 expected) {
             const char *detail=!current ? "No current save" : mismatch ?
                 "Old file goes to Interrupted" : "Current save moves to slot 1";
             if(!bzConfirmFile(blank?"Restore a blank save?":"Restore this backup?",detail,s)) continue;
-            int ok=bzRestoreSlot(s,row,expected);
+            // The dialogs and ownership check leave pReadCache untouched.
+            // Publish exactly the bytes checked for blank data above.
+            int ok=claim(s,found) && commit(s,n,RESTORE);
             bzNotice(ok?"Backup restored":"Restore failed",ok?
                      (unknown?"Size still unverified":"Ready to play"):"Check the card and save size");
             return;
         }
     }
 }
+// Preserve the stock 0x11 / sector count / name layout. T15.7 and stock
+// zero-fill the remaining words. The flash driver writes word zero last.
+enum { MARK_VERSION=53, MARK_CRC=54, MARK_WORDS=56, MARK_V1=0xB501 };
+static int markerSize(const char *file,u32 n) {
+    if(!valid(file))return 0;
+    if(emulated(file))return n==65536;
+    return n==512 || n==8192 || n==32768 || n==65536 || n==131072;
+}
+int bzMarkPending(const char *file,u32 n) {
+    if(!markerSize(file,n))return 0;
+    u16 *m=SAV_info_buffer;
+    memset(m,0,512);
+    m[0]=0x11;
+    m[1]=n>>9;
+    strcpy((char*)(m+2),file);
+    m[MARK_VERSION]=MARK_V1;
+    u32 sum=crc32((u8*)m,2*MARK_CRC);
+    m[MARK_CRC]=(u16)sum;
+    m[MARK_CRC+1]=sum>>16;
+    return Save_sav_info(m,512);
+}
 void bzPending(void) {
-    if(Read_sav_info(0)!=0x11) return;
-    u32 n=(u32)Read_sav_info(1)<<9;
-    u16 raw[52]={0};
-    for(int i=0;i<51;i++) raw[i]=Read_sav_info(i+2);
-    char *file=(char*)raw;
+    u16 *m=SAV_info_buffer;
+    char *file=(char*)(m+2);
+    u32 n;
+    int legacy;
+    for(;;) {
+        for(int i=0;i<MARK_WORDS;i++)m[i]=Read_sav_info(i);
+        int empty=1;
+        for(int i=1;i<MARK_WORDS;i++)if(m[i]!=m[0])empty=0;
+        if(empty && (!m[0] || m[0]==0xffff))return;
+        n=(u32)m[1]<<9;
+        legacy=!m[MARK_VERSION] && !m[MARK_CRC] && !m[MARK_CRC+1];
+        u32 stored=m[MARK_CRC]|((u32)m[MARK_CRC+1]<<16);
+        if(m[0]==0x11 && markerSize(file,n) &&
+           (legacy || (m[MARK_VERSION]==MARK_V1 && stored==crc32((u8*)m,2*MARK_CRC))))break;
+        bzNotice("Damaged save marker","No backup. Check cartridge.");
+        if(bzConfirm("Retry marker read?","A retries   B shows options"))continue;
+        if(bzConfirm("Discard unsaved progress?","Only if you accept losing it"))goto done;
+    }
     // A pending T9 marker contains a save name but no game extension. Require
     // consent even with automatic backups on, without assigning a game owner.
     int unclaimed=valid(file) && emulated(file) && ownership(file)!=1;
-    if(unclaimed || !gl_auto_save_sel) {
-        const char *title=unclaimed ? "Unclaimed emulator save" : "Back up save?";
+    if(legacy || unclaimed || !gl_auto_save_sel) {
+        const char *title=unclaimed ? "Unclaimed emulator save" :
+            legacy ? "Legacy save: check name" : "Back up save?";
         while(!bzConfirmFile(title,unclaimed?"Back up progress to this name?":NULL,file)) {
             if(bzConfirm("Discard unsaved progress?","A discards   B returns to backup")) goto done;
         }

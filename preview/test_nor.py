@@ -1,7 +1,8 @@
 from ctypes import *
 from pathlib import Path
 import struct,zlib
-dll=CDLL(str(Path('../Air-tools/mgba_libretro.dll').resolve()))
+from air_tools import base as tools_dir, require
+dll=CDLL(str(require(tools_dir/'mgba_libretro.dll')))
 class Info(Structure):
  _fields_=[('path',c_char_p),('data',c_void_p),('size',c_size_t),('meta',c_char_p)]
 fmt=0
@@ -36,7 +37,7 @@ dll.retro_init()
 dll.retro_get_memory_data.restype=c_void_p
 base = Path('build/nor-test.gba').read_bytes().ljust(0x100000,b'\xff')+Path('image.bin').read_bytes()[:0x95000]
 def test(name, entries, expected, badmap=False, erased=False, cut=None, repair=0,
-         missing=None, mode=None, lynx=False, stuck=False, fail_at=0, tear=None):
+         missing=None, mode=None, metadata=None, lynx=False, stuck=False, fail_at=0, tear=None):
     rom=bytearray(base.ljust(0x1800000,b'\xff'))
     # Writes are recorded in order. 1 is the map/mirror, 2 the settings,
     # 3 the primary directory. A nonzero fail_at simulates an interrupted write.
@@ -67,6 +68,8 @@ def test(name, entries, expected, badmap=False, erased=False, cut=None, repair=0
                 rom[pos:pos+100]=b'Game.lnx'.ljust(100,b'\0')
                 rom[pos+112:pos+114]=bytes([0xee,6])
             struct.pack_into('<H',rom,0x17c0080,(0x10 if lynx else 0) if mode is None else mode)
+    if metadata is not None:
+        rom[catalog+112:catalog+114]=bytes(metadata)
     if missing:
         slot,fill=missing
         pos=catalog+132*slot
@@ -145,6 +148,10 @@ test('zero size',[(0,64,0)],(0,0,0))
 test('reserved area',[(0,0,2)],(0,0,0))
 test('overflow',[(0,1023,2)],(0,0,0))
 test('overlap',[(0,64,8),(1,70,8)],(0,0,0))
+for seal in (None, 'valid'):
+    for metadata in ((0xee,2),(0xff,0)):
+        test(f'inconsistent game type or mode {metadata} {seal}',[(0,64,2)],(0,0,0),
+             metadata=metadata,cut=seal)
 test('map mismatch',[(0,64,2)],(0,0,0),True,repair=13)
 test('erased',[],(0,0,0),erased=True)
 for cut,repair in [('map',1),('primary',3),('primary-byte',3),('mirror-byte',1),

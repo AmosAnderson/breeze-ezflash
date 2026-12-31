@@ -6,6 +6,7 @@ import struct
 import sys
 import zlib
 import mgba
+from air_tools import base as tools_dir
 from check_emu import validate
 
 loader_only = "--loader-only" in sys.argv
@@ -15,7 +16,7 @@ if lynx: sys.argv.remove("--lynx")
 fixture = bytes(range(256))*2
 s8 = lynx or "--s8" in sys.argv
 if "--s8" in sys.argv: sys.argv.remove("--s8")
-folder = Path(sys.argv[1] if len(sys.argv)>1 else "../Air-tools/Breeze-SD/BREEZE/EMU")
+folder = Path(sys.argv[1] if len(sys.argv)>1 else tools_dir/"Breeze-SD/BREEZE/EMU")
 core = (folder/"pocketnes.gba").read_bytes()
 gb = (folder/"jagoombacolor.gba").read_bytes()
 base = Path("build/emu-test.gba").read_bytes().ljust(0x200000, b"\xff")

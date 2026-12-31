@@ -1,6 +1,7 @@
 from ctypes import *
 from pathlib import Path
-dll=CDLL(str(Path('../Air-tools/mgba_libretro.dll').resolve()))
+from air_tools import base as tools_dir, require
+dll=CDLL(str(require(tools_dir/'mgba_libretro.dll')))
 class Info(Structure):
  _fields_=[('path',c_char_p),('data',c_void_p),('size',c_size_t),('meta',c_char_p)]
 fmt=0

@@ -436,6 +436,14 @@ verify_text('ABC',24,24)
 verify_text('ZZ',24,39)
 mgba.dll.retro_unload_game()
 print('Two equal primary IDs survive manual move, FAT write, readback and reboot')
+# A valid prefix is insufficient when the file is larger than this layout.
+bad_flag = bytearray(saved[:-4])
+bad_flag[11] = 2
+for invalid in (saved+b'extra', bytes(bad_flag)+struct.pack('<I',zlib.crc32(bad_flag))):
+    browser(entries,library=invalid,cart=b'WRIT')
+    verify_text('GAMES',24,24)
+    mgba.dll.retro_unload_game()
+print('Oversized settings and invalid verification flags fall back to SD root')
 
 longname='A'*36+'-VERSION-2.GB'
 browser(vfat_entry(longname,directory_entry('AAAAAA~2.GB',0)))

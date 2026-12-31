@@ -14,7 +14,7 @@ static u16 ids[160];
 static u8 uniform[1536],present[1536];
 static int compact,bank,markerFail,bankCommands,writeCalls,declineBlank;
 static u32 pending;
-static u16 bootMarker[52];
+static u16 bootMarker[256];
 u16 __wrap_Read_sav_info(u32 idx){return bootMarker[idx];}
 static u8 second;
 extern u8 Process_savefile(u32,TCHAR*,u32,BYTE);
@@ -22,12 +22,16 @@ extern u32 FAT_table_buffer[];
 void __wrap_Bank_Switching(u8 b){bankCommands++;bank=b;}
 int __wrap_Save_sav_info(u16 *data,u32 n){
     if(markerFail) return 0;
+    memcpy(bootMarker,data,n);
     pending=data[1]*512;
     return 1;
 }
 void __wrap_bzNotice(const char *a,const char *b){}
 static int confirmations,decline,failLoad,renames,failRename,persistent;
-int __wrap_bzConfirm(const char *a,const char *b){ confirmations++; return !decline; }
+int __wrap_bzConfirm(const char *a,const char *b){
+    confirmations++;
+    return !decline && strcmp(a,"Retry marker read?");
+}
 int __wrap_bzConfirmFile(const char *a,const char *b,const char *file){ return __wrap_bzConfirm(a,b) && !(declineBlank && !strcmp(a,"SD save is blank")); }
 extern FRESULT __real_f_rename(const TCHAR *from,const TCHAR *to);
 FRESULT __wrap_f_rename(const TCHAR *from,const TCHAR *to) {
@@ -110,6 +114,16 @@ static int remount(int fresh) {
 int __wrap_main(void) {
     SetMode(MODE_3|BG2_ENABLE);
     result[1]=0;
+    // Invalid requests must stop in the real FatFs adapter before DMA.
+    extern DRESULT __real_disk_read(BYTE,BYTE *,LBA_t,UINT);
+    extern DRESULT __real_disk_write(BYTE,const BYTE *,LBA_t,UINT);
+    static const struct { BYTE drive; LBA_t sector; UINT count; } invalid[]={
+        {1,0,1}, {0,0,0}, {0,0,65536}, {0,0xffffffffUL,2}
+    };
+    for(unsigned i=0;i<sizeof invalid/sizeof *invalid;i++){
+        TEST(__real_disk_read(invalid[i].drive,pReadCache,invalid[i].sector,invalid[i].count)==RES_PARERR);
+        TEST(__real_disk_write(invalid[i].drive,pReadCache,invalid[i].sector,invalid[i].count)==RES_PARERR);
+    }
     TEST(f_mount(&EZcardFs,"",1)==FR_OK);
     TEST(EZcardFs.n_fats==2 && EZcardFs.fatbase==1 && EZcardFs.fsize==32);
     TEST(f_stat("/SAVER",NULL)==FR_NO_FILE && Check_mde_file("Test.gba")==0);
@@ -286,6 +300,16 @@ int __wrap_main(void) {
     pattern=42;
     TEST(bzBackup(FILE_NAME,8192) && f_rename(PRIMARY,BACKUP(1))==FR_OK);
     TEST(!bzRestoreSlot(FILE_NAME,1,512) && !bzRestoreSlot(FILE_NAME,1,0));
+    // Automatic recovery must leave a differently sized slot in place.
+    const char *prior="/SAVER/Breeze/Previous/" FILE_NAME;
+    TEST(f_rename(BACKUP(1),prior)==FR_OK);
+    TEST(!bzLoad(FILE_NAME,512) && !bzBackup(FILE_NAME,512));
+    TEST(!bzFileStatus(PRIMARY) && has(prior,42));
+    TEST(f_rename(prior,BACKUP(1))==FR_OK);
+    pattern=61;pending=0;
+    TEST(!bzLoad(FILE_NAME,512) && !bzBackup(FILE_NAME,512));
+    TEST(Process_savefile(0,"Sample (USA).gba",8192,0x21)!=0 && !pending && pattern==61);
+    TEST(!bzFileStatus(PRIMARY) && has(BACKUP(1),42));
     TEST(!bzFileStatus(PRIMARY) && bzRestoreSlot(FILE_NAME,1,BZ_UNKNOWN_SIZE) && has(PRIMARY,42));
     TEST(f_rename(PRIMARY,"/SAVER/Tiny.gb.esv")==FR_OK);
     pattern=31;
@@ -353,6 +377,7 @@ int __wrap_main(void) {
     TEST(remount(1));
     extern u16 gl_auto_save_sel;
     gl_auto_save_sel=1;
+    memset(bootMarker,0,sizeof bootMarker);
     bootMarker[0]=0x11;bootMarker[1]=128;
     strcpy((char*)&bootMarker[2],"Upgrade.gb.esv");
     confirmations=0;pattern=87;pending=65536;
@@ -430,6 +455,15 @@ int __wrap_main(void) {
     TEST(bzFramTransfer(0,OP_SAVE) && confirmations==2);
     TEST(bzLoad("Only.gb.esv",65536) && pattern==73);
     TEST(bzRestoreSlot("Only.gb.esv",3,65536) && bzLoad("Only.gb.esv",65536) && pattern==29);
+    // A marker with the correct size but a damaged filename cannot be used.
+    TEST(remount(1));
+    TEST(bzMarkPending("First.sav",8192));
+    ((char*)(bootMarker+2))[0]='B';
+    confirmations=0;
+    bzPending();
+    TEST(!pending && confirmations==2 && !bzFileStatus("/SAVER/Birst.sav"));
+    TEST(!bzMarkPending("Bad.esv",8192));
+    TEST(!bzMarkPending("Bad.sav",1024));
     result[0]=0x53415645;
     for(;;){}
 }

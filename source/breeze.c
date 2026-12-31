@@ -8,6 +8,7 @@
 #include "draw.h"
 #include "lang.h"
 #include "breeze.h"
+#include "game_format.h"
 
 extern FM_FILE_FS pFilename_buffer[];
 extern FM_Folder_FS pFolder[];
@@ -161,9 +162,8 @@ static u32 check(struct prefs *v) {
 static int readPref(int id,struct prefs *v) {
     FIL f; UINT got;
     if(f_open(&f,stores[id],FA_READ)!=FR_OK) return 0;
-    int ok=f_read(&f,v,sizeof *v,&got)==FR_OK;
-    f_close(&f);
-    if(!ok)return 0;
+    int ok=f_size(&f)<=sizeof *v && f_read(&f,v,sizeof *v,&got)==FR_OK && got==f_size(&f);
+    if(f_close(&f)!=FR_OK || !ok)return 0;
     const unsigned old=__builtin_offsetof(struct prefs,order);
     _Static_assert(__builtin_offsetof(struct prefs,order)==4256,"legacy settings layout");
     const unsigned t13=__builtin_offsetof(struct prefs,secondary);
@@ -174,7 +174,7 @@ static int readPref(int id,struct prefs *v) {
         memset((u8*)v+t13,0,sizeof *v-t13);
         v->extended=0;
     }else if(got!=sizeof *v || v->magic!=0x385a5242 || v->check!=check(v))return 0;
-    if(v->startup>=5 || v->sort>=6 || v->ordered>MAX_NOR || v->extended>1)return 0;
+    if(v->verify>1 || v->art>1 || v->startup>=5 || v->sort>=6 || v->ordered>MAX_NOR || v->extended>1)return 0;
     for(int i=0;i<MAX_FAV;i++){
         char *s=v->favorites[i];
         if(s[MAXPATH-1] || (*s && *s!='#' && *s!='/'))return 0;
@@ -714,8 +714,8 @@ struct query {
     unsigned system,status;
     int initial;
 };
-static int matches(const char *s,const struct query *q){
-    unsigned type=Check_file_type((char*)s);
+static int matches(const char *s,const struct query *q,int page){
+    unsigned type=page==NOR_list ? bzStoredType(s) : Check_file_type((char*)s);
     if(type==255 || (q->system && type+1!=q->system))return 0;
     if(q->initial){
         if(nameChar(&s)!=q->initial)return 0;
@@ -771,7 +771,7 @@ static int collect(int page,const struct query *q,struct search *cache,DIR *dir,
             if(i>=(page==NOR_list?game_total_NOR:game_total_SD))break;
             s=item(page,page==NOR_list?i:i+folder_total);
         }
-        if(!matches(s,q))continue;
+        if(!matches(s,q,page))continue;
         if(page==SD_list && q->status && (installed(s)>=0)!=(q->status==1))continue;
         if(page==NOR_list)cache->slots[total]=view[i];
         if(total>=batch*BATCH && total<stop)
@@ -943,7 +943,7 @@ static int walkHit(struct treeWalk *w,const struct query *q,char *out){
             w->depth++;w->folders++;
             continue;
         }
-        if(!matches(s,q) || (q->status && (installed(s)>=0)!=(q->status==1)))continue;
+        if(!matches(s,q,SD_list) || (q->status && (installed(s)>=0)!=(q->status==1)))continue;
         if(out){
             memcpy(out,w->path,len);
             if(sep)out[len]='/';
@@ -963,7 +963,7 @@ static int treeBatch(struct treeResults *t,struct treeWalk *w,const struct query
         // The preview library has one directory and ten in-memory files.
         for(unsigned i=0;i<game_total_SD && t->total<TREE_BATCH;i++){
             const char *s=pFilename_buffer[i].filename;
-            if(!matches(s,q) || (q->status && (installed(s)>=0)!=(q->status==1)))continue;
+            if(!matches(s,q,SD_list) || (q->status && (installed(s)>=0)!=(q->status==1)))continue;
             snprintf(t->paths[0][t->total++],MAXPATH,"/%s",s);
         }
         t->cached[0]=0;
@@ -1149,8 +1149,8 @@ static void findGames(int page){
     }
 }
 static void quick(int *page,unsigned idx,int count) {
-    int game=count && (*page==NOR_list || idx>=folder_total) &&
-        Check_file_type((char*)item(*page,idx))!=255;
+    int game=count && (*page==NOR_list ? bzStoredType(item(*page,idx))!=255 :
+        idx>=folder_total && Check_file_type((char*)item(*page,idx))!=255);
     char key[MAXPATH]={0};
     if(game)game=full(key,*page,idx);
     int parts=*page==SD_list && (sdParts>1 || longNames);

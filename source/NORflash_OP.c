@@ -15,6 +15,7 @@
 #include "draw.h"
 #include "lang.h"
 #include "breeze.h"
+#include "game_format.h"
 #include "Ezcard_OP.h"
 #include "GBApatch.h"
 //#define DEBUG
@@ -347,7 +348,7 @@ static int parseCatalog(int rebuild,int legacy)
         u32 pages = item.filesize >> 17;
         if (first >= NOR_FAT_SIZE || !pages || pages > NOR_FAT_SIZE - first ||
             (item.rompage & 1) || (item.filesize & 0x3ffff) || !item.filename[0] ||
-            !memchr(item.filename, 0, sizeof item.filename))
+            !bzEntryValid(&item))
             return invalid_catalog("Invalid NOR entry");
         for (u32 n = first; n < first + pages; ++n) {
             if (used[n]) return invalid_catalog("Overlapping NOR entries");
@@ -401,8 +402,7 @@ static int IWRAM_CODE __attribute__((noinline,noclone)) headerPresent(u32 addres
     REG_IME=0;
     SetRompage_MODE(gl_currentpage+((address>>23)<<12),SYSTEM_MODE_OS);
     vu16 *rom=(vu16*)(FlashBase_S98+(address&0x7fffff));
-    int ok=(rom[0]!=0xffff || rom[1]!=0xffff) && (rom[0] || rom[1]) &&
-           (rom[0xb2/2]&255)==0x96;
+    int ok=bzHeaderPresent(rom[0],rom[1],(u8)rom[0xb2/2]);
     SetRompage_MODE(gl_currentpage,SYSTEM_MODE_OS);
     REG_IME=ime;
     return ok;
@@ -490,9 +490,8 @@ u32 IWRAM_CODE Loadfile2NOR(TCHAR *filename, u32 NORaddress,u16 have_patch,u8 SA
 	u32 fileneedsize;
 	
 	u32 blocknum;
-	char msg[128];	
 	FM_NOR_FS tmpNorFS = {0};
-	char temp[50];
+	u16 header[0xc0/2];
 	//char flag[4];
 	u16 flag_64MBrom=0;
 	
@@ -500,6 +499,9 @@ u32 IWRAM_CODE Loadfile2NOR(TCHAR *filename, u32 NORaddress,u16 have_patch,u8 SA
 	u32 writeSize;
 	
     norFailure.operation=NOR_NONE;
+    // Reject metadata the catalog reader would refuse after installation.
+    if(bzStoredType(filename)!=0 || have_patch>1 ||
+       !bzNativeModeValid(SAVEMODE))return 1;
 	u16 norid = Read_S98NOR_ID();
 	if(norid == NOR_ID)//S98
 	{
@@ -509,12 +511,16 @@ u32 IWRAM_CODE Loadfile2NOR(TCHAR *filename, u32 NORaddress,u16 have_patch,u8 SA
 		
         if (f_size(&gfile) < 0xc0 || f_size(&gfile) > 0x4000000 ||
             strlen(filename) >= sizeof tmpNorFS.filename ||
-            f_lseek(&gfile, 0xa0) != FR_OK || f_read(&gfile, temp, 16, &ret) != FR_OK || ret != 16) {
+            f_read(&gfile, header, sizeof header, &ret) != FR_OK || ret != sizeof header) {
             f_close(&gfile);
             return 1;
         }
         filesize = f_size(&gfile);
-        memcpy(tmpNorFS.gamename,temp,0x10);
+        if(!bzHeaderPresent(header[0],header[1],(u8)header[0xb2/2])) {
+            f_close(&gfile);
+            return 14;
+        }
+        memcpy(tmpNorFS.gamename,header+0xa0/2,0x10);
         writeSize = filesize;
         if (have_patch) {
             u32 start = (filesize - 1) & ~0x1ffffu;

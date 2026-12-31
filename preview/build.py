@@ -1,9 +1,11 @@
 from pathlib import Path as P
 import subprocess as sp,sys
-base=P(__file__).resolve().parents[2]/'Air-tools'
-gcc=str(next(base.glob('xpack-*/bin/arm-none-eabi-gcc.exe')))
+from air_tools import base, compiler, require
+gcc=str(compiler())
 lib=base/'libgba'
 crt=base/'devkitarm-crtls'
+for path in (lib/'include/gba.h',lib/'src/input.c',crt/'gba_cart.ld',crt/'gba_crt0.s'):
+ require(path)
 profiles = [a for a in sys.argv[1:] if a in ('--b1','--s8','--lynx')]
 if len(profiles)>1: raise SystemExit('Choose one hardware profile')
 profile = profiles[0] if profiles else '--lynx'
@@ -43,7 +45,10 @@ for f in [crt/'gba_crt0.s']+list((lib/'src').glob('*.s'))+[lib/'src'/x for x in 
  if f.name!='Reset.s':objs.append(o)
 spec=out/'gba.specs'
 # The portable GCC distribution lacks devkitARM's sync-none.specs and heap symbol.
-spec.write_text(f"*link:\n+ -T {(crt/'gba_cart.ld').as_posix()} --gc-sections\n\n*startfile:\ncrti%O%s crtbegin%O%s\n\n")
+# GCC specs pass quotes through to ld. Keep a space-free relative path
+# even when the selected toolchain directory contains spaces.
+(out/'gba_cart.ld').write_bytes((crt/'gba_cart.ld').read_bytes())
+spec.write_text("*link:\n+ -T build/gba_cart.ld --gc-sections\n\n*startfile:\ncrti%O%s crtbegin%O%s\n\n")
 (out/'heap.c').write_text('void *fake_heap_end;')
 if preview:
  objs += [P('preview/menu.c')]+['-Wl,--wrap='+f for f in 'main Load_Thumbnail rtc_get rtc_enable rtc_disenable rtc_set Read_SET_info Save_SET_info'.split()]
