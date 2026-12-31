@@ -6,8 +6,9 @@ They require FW5 already installed. None includes an FPGA update or performs
 the vendor's FW5 migration.
 
 This log includes local builds as well as [published releases](https://github.com/AmosAnderson/breeze-ezflash/releases).
-For the current version, see the [user guide](USER_GUIDE.md)
-and the [test guide](preview/README.md).
+For the current version, see the [user guide](USER_GUIDE.md),
+[T15.6 upgrade instructions](USER_GUIDE.md#upgrading-from-t156) and
+[test guide](preview/README.md).
 
 ## [0.15.7 / T15.7](https://github.com/AmosAnderson/breeze-ezflash/releases/tag/v0.15.7)
 
@@ -54,7 +55,7 @@ First distributed in the T15.6 release.
 - Remember the last NOR title on launch to avoid SD writes during checks.
   Physical FW5 validation is pending.
 
-## 0.13.6 / T13.6 (unreleased)
+## [0.13.6 / T13.6](https://github.com/AmosAnderson/breeze-ezflash/releases/tag/v0.13.6)
 
 - Use external PocketNES, Jagoomba Color, S8GBA and LodjurGBA cartridge
   files. Game Gear and Master System share S8GBA. Keep all three kernel

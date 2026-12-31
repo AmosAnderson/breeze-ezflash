@@ -4,7 +4,8 @@
 was built from [aafd64c](https://github.com/AmosAnderson/breeze-ezflash/commit/aafd64c374876d3384bdd0f7a4b3ec0ab74623db).
 This review records the T15.6 implementation for future design work.
 Save Manager is deferred in T15.7. See [Restore save](../USER_GUIDE.md#restore-save)
-and [Mode B](../USER_GUIDE.md#mode-b) for the current controls.
+and [Mode B](../USER_GUIDE.md#mode-b) for the current controls. See
+[upgrading from T15.6](../USER_GUIDE.md#upgrading-from-t156) to preserve snapshots.
 
 The review covered storage and recovery in `source/breeze_save.c`, the
 menus in `source/save_manager.c` and the browser, installer and NOR catalog
@@ -34,9 +35,9 @@ describes the six phases.
   9,252 bytes. Peak runtime stack use remains unmeasured.
 - Package checks passed for all three profiles, including the SHA-256
   digest, feature strings, guide and emulator checker.
-- No physical FW5 cartridge was tested. Before release, run the
-  [hardware checklist](../preview/README.md#save-regression-coverage),
-  including real bank selection, renamed installs, persistence and Mode B
+- No physical FW5 cartridge was tested. The
+  [T15.6 hardware checklist](https://github.com/AmosAnderson/breeze-ezflash/blob/v0.15.6/preview/README.md#save-regression-coverage)
+  still requires validation of real bank selection, renamed installs, persistence and Mode B
   reassignment. CRC32 and file timestamps cannot establish save ownership.
 - Recovery assumes a readable filesystem. Failed writes can leave partial
   files and Safety copies on the same card. Keep an independent backup.

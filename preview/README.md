@@ -23,7 +23,7 @@ parent/
     devkitarm-crtls/gba_crt0.s
     devkitarm-crtls/gba_cart.ld
     mgba_libretro.dll
-  ezairkernel/
+  breeze-ezflash/
     source/
     preview/
     image.bin
@@ -307,10 +307,17 @@ and copies of `LICENSE`, `Terminus-OFL.txt` and
 links in the notices if the toolchain changes. The profile test checks
 guides, checkers, notices, checksums and kernel labels for all three builds. Put only `ezairkernel.bin` at the card root.
 
-The published T15.6 ZIP predates the illustrated manual. The current
-packager copies the shared guide and flattens its image paths for offline
-viewing. Keep the files together when distributing a new package.
-Verify local and reduced builds against their own `SHA256.txt`.
+The published T15.6 ZIP predates the illustrated manual. The T15.7 ZIP
+includes the manual as it stood at release. The repository guide can receive
+corrections between releases. The packager copies the shared guide and
+flattens its image paths to `Guide-*.png` for offline viewing. Keep the files
+together. Verify local and reduced builds against their own `SHA256.txt`.
+
+After rebuilding the three profiles, open each packaged `USER_GUIDE.md`
+and check its links to `EMULATORS.md`. Shared links must point to sections
+retained in all three profiles. Check the [published hashes](../USER_GUIDE.md#check-the-download)
+against the original assets. A ZIP rebuilt with updated documentation will
+have a different hash even if the kernel is unchanged.
 
 To refresh screenshots, build and run the preview and art suites above.
 Inspect the PNGs in `build/` before copying matching files into

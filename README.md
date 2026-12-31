@@ -11,7 +11,9 @@ the FPGA unchanged. Testing on physical hardware is pending.
 
 The [published T15.6 release](https://github.com/AmosAnderson/breeze-ezflash/releases/tag/v0.15.6)
 still includes Save Manager. T15.7 restores the earlier three-backup menu
-and direct FRAM actions while retaining NOR diagnostics.
+and direct FRAM actions while retaining NOR diagnostics. Before upgrading,
+[export any T15.6 snapshots you want to use](USER_GUIDE.md#upgrading-from-t156).
+Save Manager and its comparison screen are absent from T15.7.
 
 New to Breeze? [Install the kernel](USER_GUIDE.md#installation), then
 [play a game and check your first save](USER_GUIDE.md#first-game).
@@ -75,7 +77,7 @@ search limits, NOR sorting, favorites and startup options.
 1. Confirm the cartridge is an Air on FW5. Finish pending backups in the
    old kernel, then copy the whole card to a computer. Include `SAVER`,
    `BREEZE` and a known working kernel for rollback.
-2. Copy `ezairkernel.bin` to the microSD root. For emulation, check
+2. [Verify the download](USER_GUIDE.md#check-the-download) and copy `ezairkernel.bin` to the microSD root. For emulation, check
    the [required files](#emulators) before installing new games.
 3. Safely eject the card. With power off, insert it and select Mode A.
    Hold **R** during power-on, confirm with **A** and keep power stable
@@ -128,7 +130,7 @@ through T15.7. The [changelog](CHANGELOG.md) tracks when each landed.
 - **Personalization.** Choose Lagoon, Mint or Sunrise for tabs, dialogs
   and selection highlights. Set key repeat to Relaxed, Normal or Fast.
   **Select** toggles the artwork panel and Breeze remembers the choice.
-- **Large folders.** Page with the D-pad or choose a part from Start.
+- **Large folders.** Page with the D-pad or advance to the next part from Start.
   Each part holds up to 256 folders and 512 files with natural sorting
   inside the part. File sizes, icons, position counts and messages explain
   empty folders, read errors and skipped names. The browser supports
@@ -173,7 +175,7 @@ through T15.7. The [changelog](CHANGELOG.md) tracks when each landed.
   resets and **L + R + Select** toggles cheats once per press. Breeze
   prefers a matching `/CHEAT/Game.cht` for `Game.gba` before looking up
   the game ID in `/CHEAT/GameID2cht.bin` and `/CHEAT/Eng/`. Use **A** to
-  toggle codes and **B** to accept. Reinstall to change installed add-ons.
+  toggle one option per group and **B** to accept. Reinstall to change installed add-ons.
 - **External emulators.** PocketNES and Jagoomba Color now load from SD
   during installation. Breeze adds Game Gear, Master System and single-bank
   Lynx v1 support. The game extension selects the emulator even in mixed
@@ -191,16 +193,18 @@ T2 bounded the read. **Do not flash T1.**
 ### Saves and card writes
 
 Highlight the game and choose [Start > Restore save](USER_GUIDE.md#restore-save).
-Before using [Mode B transfers](USER_GUIDE.md#mode-b), back up the SD
-files on a computer and check which direction you need. Blank loads
+Preserve Mode B progress before launching a game in Mode A. A launch
+can replace the working save in cartridge memory. Before using
+[Mode B transfers](USER_GUIDE.md#mode-b), back up the SD
+files on a computer and check which direction you need. Manual loads of blank SD files
 require a second confirmation. Unknown save types block direct transfers.
 
-- **Three generations of history.** Only changed saves rotate. Choose a backup
-  to see its size and CRC32. Slot 1 is the newest. Breeze stages a replacement in `New`,
+- **Three generations of history.** Only changed saves rotate. The [restore menu](USER_GUIDE.md#restore-save)
+  shows each slot’s byte count or **Empty**. Slot 1 is the newest. Breeze stages a replacement in `New`,
   reopens and compares it, keeps the live copy in `Previous` and publishes
   the verified replacement before rotating history.
-- **Interrupted backups.** Failed backups stay pending until retry or
-  explicit discard. Numbered `Interrupted` files preserve interrupted
+- **Interrupted backups.** A [pending backup](USER_GUIDE.md#pending-backups)
+  remains pending until success or explicit discard. Numbered `Interrupted` files preserve interrupted
   first saves and displaced wrong-size copies. Failed blank-file creation
   cleans up known partial files. Breeze checks for suspicious blank data
   and asks before restoring blank, differently sized or unverified saves.
@@ -209,8 +213,8 @@ require a second confirmation. Unknown save types block direct transfers.
   pending names, multibyte characters and FAT short-name conflicts. Owner
   markers and confirmation protect ambiguous T9 imports. Copying a legacy
   save preserves the original and its history.
-- **Launch checks.** Breeze checks save sizes and reads back both SRAM
-  banks. Failure to record the pending backup stops launch. Manual `.mde`
+- **Launch checks.** Breeze checks save sizes and reads back the loaded
+  range, including both SRAM banks for 128 KiB saves. Failure to record the pending backup stops launch. Manual `.mde`
   save modes work on fresh cards and undergo length, value, write and
   close checks.
 - **SD errors.** Read retries reset for each batch. Failed transfers
@@ -280,7 +284,8 @@ before switching kernels or recovering files after a power interruption.
 
 Desktop tests cover menus, accents, artwork, search and paging, simulated
 FAT16 saves, NOR allocation and failure cases, cheats, add-ons and emulator
-loading across the three profiles. Physical FW5 timing, deep exFAT traversal
+loading with synthetic fixtures. Package checks cover all three profiles.
+Physical FW5 timing, deep exFAT traversal
 and power-loss recovery still need cartridge testing. Keep independent
 backups. Header checks alone cannot establish game compatibility.
 

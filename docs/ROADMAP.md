@@ -135,9 +135,10 @@ physical evidence.
 
 [GBAtemp save discussion](https://gbatemp.net/threads/ez-flash-air-save-problem.675309/)
 and [Reddit save reports](https://www.reddit.com/r/EzFlash/comments/1ndqea5)
-highlight uncertainty around transfers. T15.6 marks the physical boot
-game, compares the two save ranges and asks before copying in either
-direction. It warns before removing the boot game. The player still has to
+highlight uncertainty around transfers. T15.6 marked the physical boot
+game, compared the two save ranges and asked before copying in either
+direction. It warned before removing the boot game. T15.7 provides
+[direct transfers](../USER_GUIDE.md#mode-b) without that dashboard. The player still has to
 establish which game produced the cartridge data and which copy to keep.
 
 ### 3. ROM hacks and artwork
@@ -147,7 +148,8 @@ reported several hacks sharing one image. Try `/IMGS/Custom/<ROM stem>.bmp`,
 then an optional per-game identifier, existing game ID artwork and finally
 a system default. Support emulated systems, custom titles and optional metadata.
 T15.6 supported a separate installation name and one-time copying
-between compatible revisions. Existing saves retain their names. Custom
+between compatible revisions. Existing saves retain their names.
+See [how to keep revisions separate in T15.7](../USER_GUIDE.md#separate-game-versions). Custom
 artwork lookup and automatic path-based identification remain proposals.
 
 ### 4. Per-game profiles

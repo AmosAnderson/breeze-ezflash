@@ -8,8 +8,8 @@ For a walkthrough, open the [illustrated user guide](USER_GUIDE.md).
 This reference covers exact filenames, supported formats, diagnostic
 results and recovery procedures for the [T15.7 release](https://github.com/AmosAnderson/breeze-ezflash/releases/tag/v0.15.7). The
 [published T15.6 release](https://github.com/AmosAnderson/breeze-ezflash/releases/tag/v0.15.6)
-has different save controls. Keep any extra save folders from that release
-when backing up your card.
+has different save controls. See [upgrading from T15.6](USER_GUIDE.md#upgrading-from-t156)
+for snapshot export and backup instructions.
 
 [Install or upgrade](#installing-and-updating) |
 [Card layout](#card-layout) | [Get emulators](#building-or-sourcing-an-emulator) |
@@ -116,7 +116,9 @@ filesystem after power loss.
   older slot survives, restore it before play. Emulator saves must be
   65,536 bytes. Installed GBA titles use their NOR save mode. No-save mode
   disables restore. A GBA title without a known save mode requires confirmation
-  of an unverified size. Check the mode before using a restored save.
+  of an unverified size. For an unknown native mode, launch assumes
+  65,536 bytes. Manual transfers remain blocked. An SD-only GBA game
+  also lacks an installed mode for the restore check.
   A blank backup or a different live size requires separate confirmation.
   When the live file is missing, check Previous and the automatic backups
   in [your backup](USER_GUIDE.md#restore-save) before starting over.
@@ -126,14 +128,17 @@ filesystem after power loss.
   additional copies and displaced wrong-size saves in
   `/SAVER/Breeze/Interrupted/`, adding numbered suffixes as needed.
   Back up these files before examining them. A staged file can be incomplete.
-  Breeze checks SRAM after loading both banks before scheduling a backup.
+  Breeze reads back the loaded SRAM range before scheduling a backup.
+  For 128 KiB saves it checks both banks after writing the second bank.
 
 ### Cartridge saves
 
 On the first physical NOR game, **Load save to FRAM** copies SD progress
 to cartridge memory. **Back up FRAM** copies cartridge progress to SD.
+Preserve Mode B progress before launching a game in Mode A. Normal
+launches can overwrite cartridge memory without a blank-file prompt.
 Check the direction and game before confirming. Keep a computer backup
-of the SD files before you transfer. Loading an all-zero or all-FF file
+of the SD files before you transfer. Manually loading an all-zero or all-FF file
 requires a second confirmation. Unknown native save types block direct
 transfers. A cartridge backup can create a missing live file when only
 slot 2 or 3 remains, preserving the older history. See [Mode B](USER_GUIDE.md#mode-b).
@@ -373,12 +378,12 @@ Press **Start** on SD or NOR and choose **Search / filter / A-Z**.
   set until you turn it off or restart. It never changes NOR search.
 - To search the entire visible card, start at the SD root. No particular
   game folder names are required. The browser omits hidden, system and
-  dot entries and hides BREEZE under the root and SAVER. Only supported
-  game extensions appear. NOR results follow the current display order.
+  dot entries and hides `/BREEZE/` and `/SAVER/Breeze/`. Searches list
+  only supported games. The SD browser can also show other files. NOR results follow the current display order.
 - **B** cancels a scan or returns to editing. Use **Left / Right** to page.
-  Long titles scroll. Recursive results show the selected game's folder.
-  Press **Select** for the full path, **A** for another page and **B** to
-  return. **Partial** means some entries exceeded browser limits or could
+  Long titles scroll. **Select** shows a full filename in ordinary results.
+  Recursive results show the selected game's folder. Press **Select** for
+  its full path, **A** for more text when prompted and **B** to return. **Partial** means some entries exceeded browser limits or could
   not be opened. Keep names within 99 bytes and folder paths within 255
   bytes. The filesystem can also limit directory depth.
 - **A** locates the game in the browser. After a recursive search, press
@@ -405,7 +410,8 @@ installed filter compares filenames across all folders.
   saves and Mode B boot slot in place.
 - In **Start > Breeze settings > Startup**, press **A** to cycle Last
   selection (default), SD root, NOR games, Favorites and Recent games.
-  Exit with **B** or Save and return. Startup never launches a game.
+  Exit with **B** or Save and return. Last selection tracks an SD file opened
+  for installation or a NOR launch. Startup never launches a game.
 
 ### Preferences and rollback
 
@@ -425,6 +431,8 @@ before considering a format.
 
 | Message or symptom | What to do |
 | --- | --- |
+| **Save not replaced** | Press **B** for [pending backup options](USER_GUIDE.md#pending-backups). Retry before considering discard. |
+| **Only older backups remain** | Choose backup 2 or 3 in **Start > Restore save** before playing or loading from SD. |
 | **Save size mismatch** | Preserve the file, check the installed save type and compare backup lengths in **Start > Restore save**. |
 | **Save operation failed** | Check card space, filename and save type. Preserve New, Previous and Interrupted before retrying. |
 | No games found | Check the current folder, **Include subfolders**, text, system and installed filters. Clear the text and press Start to list every match. |
