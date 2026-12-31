@@ -21,7 +21,6 @@
 #include "NORflash_OP.h"
 #include "lang.h"
 #include "breeze.h"
-#include "save_manager.h"
 #include "GBApatch.h"
 #include "showcht.h"
 #include "helpwindow.h"
@@ -187,7 +186,7 @@ void Show_MENU(u32 menu_select,PAGE_NUM page,u32 havecht,u32 Save_num,u32 is_men
 	
 	u32 linemax;// = (page==NOR_list)?3:(5+havecht);
 	if(page==NOR_list){
-        linemax = (firstgame ? NOR_MODE_B : NOR_SAVES)+1;
+        linemax = (firstgame ? NOR_BACKUP_SAVE : NOR_FORMAT)+1;
 	}
 	else{
 		linemax = MAXline + havecht;
@@ -483,7 +482,7 @@ u32 IWRAM_CODE LoadEMU2NOR(TCHAR *filename, u32 NORaddress,u32 is_EMU)
     FIL core;
     if (is_EMU<1 || is_EMU>EMU_LAST || strlen(filename)>=sizeof entry.filename) return 1;
     char key[104];
-    if(!bzSaveName(key,bzInstallName(filename))) return 8;
+    if(!bzSaveName(key,filename)) return 8;
     norFailure.operation=NOR_NONE;
     u16 id=Read_S98NOR_ID();
     if(id!=NOR_ID) {
@@ -583,7 +582,7 @@ u32 IWRAM_CODE LoadEMU2NOR(TCHAR *filename, u32 NORaddress,u32 is_EMU)
     entry.filesize=allocation;
     entry.savemode=0xee;
     entry.reserved1=is_EMU;
-    strcpy(entry.filename,bzInstallName(filename));
+    strcpy(entry.filename,filename);
     pNorFS[game_total_NOR]=entry;
     NorFinishReference(game_total_NOR);
     result=CommitCatalog() ? 0 : 4;
@@ -748,29 +747,28 @@ void Show_error_num(u8 error_num)
 	bzNotice(msg,"Check the microSD card");
 }
 //---------------------------------------------------------------------------------
-u32 Get_savefilesize(BYTE saveMODE)
-{
-	u32 savefilesize;
-	switch(saveMODE)
-	{
-		case 0x00:savefilesize=0x0;break;//no save
-		case 0x11:savefilesize=0x8000;break;//SRAM_TYPE 32k
-		case 0x21:savefilesize=0x200;break;//EEPROM_TYPE 512
-		case 0x22:savefilesize=0x2000;break;//EEPROM_TYPE 8k	
-		case 0x23:savefilesize=0x2000;break;//EEPROM_TYPE v125 v126 must use 8k
-		case 0x32:savefilesize=0x10000;break;//FLASH_TYPE 64k
-		case 0x33:savefilesize=0x10000;break;//FLASH512_TYPE 64k	
-		case 0x31:savefilesize=0x20000;break;//FLASH1M_TYPE 128k
-		case 0xee:savefilesize=0x10000;break;//EMU 64k	
-		default:	savefilesize=0x10000;break;//UNKNOW,FF  for homebrew SRAM_TYPE	//2018-4-23 some emu homebrew need 64kByte	
-	}
-	return 	savefilesize;
+// Unknown native modes have a launch fallback, never a verified transfer size.
+static u32 saveSize(BYTE mode) {
+    switch(mode) {
+        case 0x00: return 0;
+        case 0x11: return 32768;
+        case 0x21: return 512;
+        case 0x22: case 0x23: return 8192;
+        case 0x32: case 0x33: return 65536;
+        case 0x31: return 131072;
+        default: return BZ_UNKNOWN_SIZE;
+    }
 }
-//---------------------------------------------------------------------------------
+u32 bzManualSaveSize(u32 index) {
+    if(index>=game_total_NOR || index>=MAX_NOR || nor_error)return BZ_UNKNOWN_SIZE;
+    if(pNorFS[index].reserved1)return pNorFS[index].savemode ? 65536 : 0;
+    return saveSize(pNorFS[index].savemode);
+}
 u8 Process_savefile(u32 is_EMU,TCHAR *pfilename,u32 gamefilesize,BYTE saveMODE)
 {
 	u32 res;
-    u32 savefilesize=Get_savefilesize(is_EMU ? 0xee : saveMODE);
+    u32 savefilesize=is_EMU ? 65536 : saveSize(saveMODE);
+    if(savefilesize==BZ_UNKNOWN_SIZE)savefilesize=65536; // Legacy homebrew launch default
     TCHAR savfilename[104];
     if(is_EMU && strlen(pfilename)>96) {
         bzNotice("Name too long for new save","Shorten name and reinstall");
@@ -911,8 +909,8 @@ u8 NOR_list_MENU(u32 show_offset,	u32 file_select)
 	u16 keysdown;
 	u16 keysup;
 
-	int fram=bzOwnsFram(show_offset+file_select);
-	MENU_max=fram?NOR_MODE_B:NOR_SAVES;
+	int fram=bzOwnsFram(show_offset+file_select) && bzManualSaveSize(show_offset+file_select);
+	MENU_max=fram?NOR_BACKUP_SAVE:NOR_FORMAT;
 	DrawPic((u16*)gImage_MENU, 56, 25, 128, 110, 0, 0, 1);//show menu pic		
 	Show_MENU_btn();			
 	while(1)//3
@@ -965,8 +963,7 @@ u8 NOR_list_MENU(u32 show_offset,	u32 file_select)
                 return 0;
             }
 			else if(MENU_line==NOR_REMOVE){
-				if (fram && !bzConfirm("Removing Mode B game","Backed up cartridge progress?"))return 0;
-                if (!bzConfirm("Remove from NOR?",pNorFS[show_offset+file_select].filename)) return 0;
+				if (!bzConfirm("Remove from NOR?",pNorFS[show_offset+file_select].filename)) return 0;
                 u32 index=show_offset+file_select;
                 u32 thisgame_page=pNorFS[index].rompage;
                 u32 startpage=thisgame_page-(First_game_address>>17);
@@ -979,14 +976,13 @@ u8 NOR_list_MENU(u32 show_offset,	u32 file_select)
 				return 1;	
 			}
 			else if(MENU_line==NOR_FORMAT){
-				if (!bzConfirm("Removing Mode B assignment","Backed up cartridge progress?"))return 0;
 				if (!bzConfirm("Erase ALL games on NOR?","This cannot be undone.")) return 0;
                 if (!FormatNor()) return 0;
 				return 1;				
 			}
-			else {
-                int i=show_offset+file_select;
-                bzManager(pNorFS[i].filename,i,-1,MENU_line==NOR_MODE_B);
+			else if(MENU_line==NOR_LOAD_SAVE || MENU_line==NOR_BACKUP_SAVE) {
+                u8 op=MENU_line==NOR_LOAD_SAVE ? OP_LOAD : OP_SAVE;
+                bzFramTransfer(show_offset+file_select,op);
                 return 0;
             }
 		}
@@ -1074,16 +1070,7 @@ u8 SD_list_MENU(u32 show_offset,	u32 file_select,u32 play_re )
 	//press A, show boot MENU;	
 	pfilename=pFilename_buffer[show_offset+file_select-folder_total].filename;
 	is_EMU=Check_file_type(pfilename);
-    if (bzDuplicate(bzInstallName(pfilename))) return 0;
-    if(is_EMU!=0xff && bzInstallName(pfilename)==pfilename) {
-        char key[104];
-        if(bzSaveName(key,pfilename)) {
-            int history=smHistory(key);
-            if(history<0){bzNotice("Save name conflict","Check card or install renamed");return 0;}
-            if(history && !bzConfirmFile("Reuse this save history?",
-                         "B cancels for a separate install",key))return 0;
-        }
-    }
+    if (bzDuplicate(pfilename)) return 0;
 	if(is_EMU == 0xff) //can not boot
 	{
 		return 0;
@@ -1097,7 +1084,7 @@ u8 SD_list_MENU(u32 show_offset,	u32 file_select,u32 play_re )
 	else{ //gba file
 		res=f_chdir(currentpath);//can open  re list game
 		havecht = Check_cheat_file(pfilename);	
-		old_Save_num = Check_mde_file(bzInstallName(pfilename));
+		old_Save_num = Check_mde_file(pfilename);
         if(old_Save_num==0xff) {
             bzNotice("Save mode file error","Check /SAVER for a name conflict");
             return 0;
@@ -1240,7 +1227,7 @@ re_show_menu:
 	}		
 	else {	//gba file
 		if(old_Save_num != Save_num){
-			error_num = Make_mde_file(bzInstallName(pfilename),Save_num);
+			error_num = Make_mde_file(pfilename,Save_num);
 			if(error_num){
 				Show_error_num(error_num);
 				return 0;
@@ -1287,13 +1274,4 @@ re_show_menu:
 	  }
 	}	
 	return 0;
-}
-
-static char *installName EWRAM_BSS;
-char *bzInstallName(char *source) { return installName ? installName : source; }
-int bzAliasInstall(unsigned position,char *alias) {
-    installName=alias;
-    int result=SD_list_MENU(0,position,0xbb);
-    installName=NULL;
-    return result;
 }

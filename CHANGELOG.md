@@ -6,10 +6,28 @@ They require FW5 already installed. None includes an FPGA update or performs
 the vendor's FW5 migration.
 
 This log includes local builds as well as [published releases](https://github.com/AmosAnderson/breeze-ezflash/releases).
-For the current version, see [installation and rollback](EMULATORS.md#installing-and-updating)
+For the current version, see the [user guide](USER_GUIDE.md)
 and the [test guide](preview/README.md).
 
-## 0.15.6 / T15.6 (unreleased)
+## [0.15.7 / T15.7](https://github.com/AmosAnderson/breeze-ezflash/releases/tag/v0.15.7)
+
+- Defer Save Manager and separate installation names for reconsideration.
+  Restore **Start > Restore save**, the three automatic generations and
+  the first physical game's **Load save to FRAM** and **Back up FRAM** actions.
+- Require a second confirmation for blank SD-to-FRAM loads. Block direct
+  transfers when the save size is unknown and hide actions for no-save games.
+- Allow a FRAM backup to create the live file without moving a surviving
+  slot 2 or 3. Keep the restore requirement for normal launches.
+- Keep NOR read diagnostics, installation checksums and report export.
+  Existing T15.6 snapshots and safety copies remain on SD. Preserve the
+  entire `SAVER` folder before switching builds.
+- Add the illustrated [user guide](USER_GUIDE.md) and refresh the setup,
+  recovery and build references. The release ZIP includes the guide.
+  The published T15.6 kernel and downloads are unchanged.
+
+## [0.15.6 / T15.6](https://github.com/AmosAnderson/breeze-ezflash/releases/tag/v0.15.6)
+
+Includes the [T14 NOR diagnostics](#0140--t140) and the save tools below.
 
 - Add read-only save health and Mode B comparisons with guided transfers.
 - Keep five named manual slots per game alongside three rotating backups.
@@ -19,7 +37,9 @@ and the [test guide](preview/README.md).
 - Browse recovery files without a NOR installation and export scan reports.
 - Validate on synthetic FAT16 storage and mGBA. Physical FW5 tests remain pending.
 
-## 0.14.0 / T14.0 (unreleased)
+## 0.14.0 / T14.0
+
+First distributed in the T15.6 release.
 
 - Add read-only NOR checks for one game or the full library, a physical
   page map and optional text reports with separate first and retry results.

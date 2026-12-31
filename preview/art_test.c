@@ -37,7 +37,7 @@ DRESULT __wrap_disk_read(BYTE drv,BYTE *dst,LBA_t lba,UINT count) {
 }
 DRESULT __wrap_disk_write(BYTE drv,const BYTE *src,LBA_t lba,UINT count) {
     if(fixture("DUPE")) *(vu16*)0x06015000=1;
-    if(!fixture("WRIT") && !fixture("SCAN") && !fixture("SAVE"))return RES_WRPRT;
+    if(!fixture("WRIT") && !fixture("SCAN"))return RES_WRPRT;
     while(count--){
         BYTE *dst=sector(lba++,1);
         if(!dst)return RES_ERROR;

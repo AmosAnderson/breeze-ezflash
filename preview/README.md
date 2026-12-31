@@ -1,8 +1,8 @@
-# Building and testing Breeze 0.15.6 / T15.6
+# Building and testing Breeze 0.15.7 / T15.7
 
-T15.6 is a development build for Air FW5. For installation and rollback see
-the [card guide](../EMULATORS.md#installing-and-updating). The desktop tests
-exercise simulated storage. Hardware validation is still pending.
+[T15.7](https://github.com/AmosAnderson/breeze-ezflash/releases/tag/v0.15.7) is a release for Air FW5. See the [user guide](../USER_GUIDE.md)
+for installation and rollback. The desktop tests exercise simulated storage.
+Hardware validation is pending.
 
 ## Build and run the standard tests
 
@@ -40,7 +40,7 @@ python preview/build.py art-test
 python preview/test_art.py
 ```
 
-Open `build/Breeze-T15.6.gba` in mGBA for a flat sample library with
+Open `build/Breeze-T15.7.gba` in mGBA for a flat sample library with
 in-memory settings and simulated game actions. Select toggles sample
 artwork. The nested-folder tests need both the preview and the separate
 `art-test` build. They use a synthetic FAT16 volume and the production
@@ -73,9 +73,9 @@ python preview/test_profiles.py
 
 | Profile | Emulated systems | Package directory |
 | --- | --- | --- |
-| `--b1` | NES, GB and GBC | `build/Breeze-T15.6-B1/` |
-| `--s8` | B1 plus Game Gear and Master System | `build/Breeze-T15.6-S8/` |
-| Default or `--lynx` | S8 plus Atari Lynx | `build/Breeze-0.15.6-T15.6/` |
+| `--b1` | NES, GB and GBC | `build/Breeze-T15.7-B1/` |
+| `--s8` | B1 plus Game Gear and Master System | `build/Breeze-T15.7-S8/` |
+| Default or `--lynx` | S8 plus Atari Lynx | `build/Breeze-0.15.7-T15.7/` |
 
 All profiles support native GBA. Copy only `ezairkernel.bin` to the card
 root for a kernel update. Supply emulator files separately in `/BREEZE/EMU/`.
@@ -112,15 +112,17 @@ moving a row preserve the selected game.
 
 ## Save regression coverage
 
-The save fixture uses real FatFs with a synthetic FAT16 image and simulated
-cartridge banks. It checks pending markers, both transfer directions,
-verified displacement, rename failure, stale previews, five slots,
-independent histories, damaged lengths and create-new exports. The browser
-fixture also scans and exports without installed games.
+The T15.7 save fixture passes 357 checks using FatFs, a synthetic FAT16
+card and simulated cartridge banks. It covers normal backup, interrupted
+writes, pending markers, three generations of history and restore.
+Manual transfer tests check blank-load cancellation before any bank
+command or write, unknown modes, both banks, and backup with only an older
+slot remaining. The profile test checks for the restore and FRAM actions in each kernel
+and rejects the removed Save Manager menus.
 
 For an Air FW5 hardware pass, back up the complete card and use disposable
 saves. Compare computer checksums for 512 B, 8 KiB, 32 KiB, 64 KiB and
-128 KiB saves. Check both banks, the B badge after sorting, cancellation,
+128 KiB saves. Check both banks, FRAM eligibility after sorting, cancellation,
 power cycles after successful writes, full-card refusal, and recovery
 after removing a test game. Verify that original files and unrelated
 slots are unchanged. Avoid interrupting writes on a card with real progress.
@@ -135,7 +137,7 @@ use synthetic ROM data to check stack initialization, IRQ row selection
 and the reset shortcut with both initial BIOS boot selector values.
 
 The accent test compares all pixels across ten screens in each theme.
-It also captures build/Accents-T15.6.png from mGBA. The columns show Lagoon,
+It also captures build/Accents-T15.7.png from mGBA. The columns show Lagoon,
 Mint and Sunrise from left to right. The header strips and paired
 highlight colors come from theme.py. The splash appears before settings
 load from the SD card and keeps the original Lagoon colors.
@@ -153,7 +155,7 @@ with the license in ../Terminus-OFL.txt. File paths still use FatFs CP936.
 
 ## External emulator loader
 
-The [T15.6 guide](../EMULATORS.md) covers the filenames, GBA header contract,
+The [T15.7 guide](../EMULATORS.md) covers the filenames, GBA header contract,
 byte layouts, game limits, save paths and legacy PocketNES RTC behavior.
 Game Gear and Master System share s8gba.gba. The game extension
 selects the mode flag. The checker identifies known public binaries by
@@ -186,7 +188,7 @@ installer. The game opens relative to the current SD folder.
 
 ### Catalog recovery
 
-T15.6 uses the same two 128 KiB sectors. The directory at 0x7A0000 and
+T15.7 uses the same two 128 KiB sectors. The directory at 0x7A0000 and
 960-byte map at 0x7E0000 keep their FW5 offsets. The map now precedes a
 second directory. The existing directory CRC32 and format marker precede
 the optional checksum trailer. The verified mirror is committed first, followed by any
@@ -298,11 +300,22 @@ separate from desktop tests.
 
 [package.py](package.py) verifies the selected profile, checks for known
 embedded emulator strings, rebuilds the kernel and checks the linker output.
-It includes `ezairkernel.bin`, `SHA256.txt`, `EMULATORS.md`, `check_emu.py`
+Local builds include `ezairkernel.bin`, `SHA256.txt`, `EMULATORS.md`,
+`USER_GUIDE.md`, the guide screenshots, `check_emu.py`
 and copies of `LICENSE`, `Terminus-OFL.txt` and
 [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md). Update the source
 links in the notices if the toolchain changes. The profile test checks
 guides, checkers, notices, checksums and kernel labels for all three builds. Put only `ezairkernel.bin` at the card root.
+
+The published T15.6 ZIP predates the illustrated manual. The current
+packager copies the shared guide and flattens its image paths for offline
+viewing. Keep the files together when distributing a new package.
+Verify local and reduced builds against their own `SHA256.txt`.
+
+To refresh screenshots, build and run the preview and art suites above.
+Inspect the PNGs in `build/` before copying matching files into
+`docs/screens/`. Check that the guide and README still describe the actual
+menus. Keep screenshots of simulated data clearly labeled.
 
 Keep emulator and BIOS files out of kernel packages. The
 [export rules](../.gitattributes) exclude historical preview and release

@@ -1,4 +1,4 @@
-"""Check local EZ-FLASH Air Breeze T15.6 emulator files without running them."""
+"""Check local EZ-FLASH Air Breeze T15.7 emulator files without running them."""
 import argparse
 import hashlib
 from pathlib import Path

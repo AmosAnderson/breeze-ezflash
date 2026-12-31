@@ -42,7 +42,7 @@ def directory_entry(name, cluster, size=0, directory=False):
     return entry
 
 
-def card(code, bmp, short_rom=False, saved_theme=None, entries=None, last=b"", favorites=(), library=None, saves=False):
+def card(code, bmp, short_rom=False, saved_theme=None, entries=None, last=b"", favorites=(), library=None):
     disk = bytearray(8192 * 512)
     disk[:11] = b'\xeb\x3c\x90MSDOS5.0'
     struct.pack_into('<HBHBHHBHHHII', disk, 11, 512, 1, 1, 1, 128, 8192, 248, 32, 32, 64, 0, 0)
@@ -73,9 +73,6 @@ def card(code, bmp, short_rom=False, saved_theme=None, entries=None, last=b"", f
             if char != '.':
                 images = add(char, images, True)
     root = games + add('IMGS', images, True)
-    if saves:
-        archive=add('1',add('OLD.SAV',b'Z'*512),True)
-        root+=add('SAVER',add('BREEZE',archive,True)+add('LIVE.SAV',bytes(512)),True)
     if isinstance(library,bytes):
         root += add('BREEZE', add('B.DAT',library), True)
     elif saved_theme is not None:
@@ -371,43 +368,6 @@ for delay in (6,9,12,15,18,21):
     mgba.dll.retro_unload_game()
 print('All six short B taps cancel the production scan and restore selection')
 
-# Recovery and bulk export from a folder with no installed games.
-rom=bytearray(base.ljust(0x1800000,b'\xff'))
-rom[0xffff0:0xffff4]=b'SAVE'
-rom[0x200000:0x600000]=card('TEST',None,saves=True)
-mgba.load(rom)
-mgba.run(100)
-keys(3,5,5,5,8,8,8)
-mgba.run(120)
-verify_text('RECOVERY SCAN',12,10)
-verify_text('2 files   1 need checks',12,46)
-verify_text('1 without live save',12,64)
-verify_text('2 without unique NOR match',12,80)
-keys(0,5,8,8)
-mgba.run(150)
-verify_text('/BREEZE/SAVE001.TXT',12,24)
-verify_text('Complete',12,117)
-keys(0,0,5,8,8)
-mgba.run(180)
-verify_text('BULK EXPORT',12,10)
-verify_text('1 file   0 failed',12,46)
-verify_text('Complete',12,117)
-mgba.dll.retro_unload_game()
-print('Recovery, missing live save, blank data, report and bulk export OK')
-
-# A second build can choose a separate NOR title while retaining the SD
-# filename. Cancel from the real installer, then check the original match.
-browser(entries,library=(1,0,[]),cart=b'SCAN')
-keys(8,8,4,8)
-verify_text('NEW NOR TITLE',12,10)
-keys(8,3)
-verify_text('Install with new save name?',12,10)
-verify_text('A.sav',12,41)
-keys(8,0,8)
-verify_text('ALREADY INSTALLED',20,14)
-mgba.dll.retro_unload_game()
-print('Alternate save identity and cancelled install preserve original match')
-
 # Production clean SD comparison against padded, simulated NOR. Exercise
 # both stable corruption and create-new, read-back-verified report export.
 for tag,changed in [(b'SCAN',False),(b'FAIL',True)]:
@@ -664,7 +624,7 @@ verify_text('TREE MATCHES   1 / 1',9,5)
 mgba.dll.retro_unload_game()
 print('Multi-page paths, skipped folders and locate after file 512 OK')
 
-mgba.load(bytearray(Path('build/Breeze-T15.6.gba').read_bytes()))
+mgba.load(bytearray(Path('build/Breeze-T15.7.gba').read_bytes()))
 mgba.run(80)
 keys(10,3,4,4,8,5,8) # NOR > A-Z
 verify_text("Advance Wars",24,24)

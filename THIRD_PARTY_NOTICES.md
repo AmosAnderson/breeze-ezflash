@@ -2,12 +2,12 @@
 
 Keep this file with `LICENSE` and `Terminus-OFL.txt` when distributing a
 Breeze kernel package. The build references below identify the dependencies
-used for Breeze T13.6. Older builds have their own component versions.
+used for Breeze T15.7. Older builds have their own component versions.
 
 ## EZ-FLASH Air kernel
 
 Breeze contributors modified the [EZ-FLASH team's Air 1.06 kernel](https://github.com/ezflash-team/ezairkernel/tree/ceab997cce40f87d99e03dd807818520c577b00a).
-Changes include the browser, library search, save recovery, NOR handling,
+Changes include the browser, library search, save recovery, NOR diagnostics,
 add-ons and external emulator loading. See the [Apache License 2.0](LICENSE)
 and the modification notices in the affected files. The original kernel
 and Breeze changes retain their applicable notices. Third-party components

@@ -172,8 +172,8 @@ const char *en_nor_op[]={
 	"Check reads",
 	"Remove game",
 	"Format NOR",
-	"Save manager",
-	"Mode B saves",
+	"Load save to FRAM",
+	"Back up FRAM",
 };	
 
 //---------------------------------------------------------------------------------

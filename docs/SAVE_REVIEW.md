@@ -1,8 +1,14 @@
 # T15.6 Save Manager review
 
+[Release v0.15.6](https://github.com/AmosAnderson/breeze-ezflash/releases/tag/v0.15.6)
+was built from [aafd64c](https://github.com/AmosAnderson/breeze-ezflash/commit/aafd64c374876d3384bdd0f7a4b3ec0ab74623db).
+This review records the T15.6 implementation for future design work.
+Save Manager is deferred in T15.7. See [Restore save](../USER_GUIDE.md#restore-save)
+and [Mode B](../USER_GUIDE.md#mode-b) for the current controls.
+
 The review covered storage and recovery in `source/breeze_save.c`, the
 menus in `source/save_manager.c` and the browser, installer and NOR catalog
-paths that choose a game's save identity. The [user guide](../EMULATORS.md#save-manager)
+paths that choose a game's save identity. The [setup reference](https://github.com/AmosAnderson/breeze-ezflash/blob/v0.15.6/EMULATORS.md#save-manager)
 describes the six phases.
 
 ## Findings resolved

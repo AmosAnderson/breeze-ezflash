@@ -3,7 +3,7 @@ from PIL import Image
 import mgba
 from mgba import press, dll
 
-mgba.load(bytearray(Path('build/Breeze-T15.6.gba').read_bytes()))
+mgba.load(bytearray(Path('build/Breeze-T15.7.gba').read_bytes()))
 def snap(name):
  data,w,h,pitch=mgba.frame
  fmt=mgba.fmt
@@ -37,7 +37,8 @@ for slot in range(2):
  press(5)
  snap('ReadMenu'+str(slot))
  check_label('Check reads',60,44)
- if not slot:check_label('Mode B saves',60,100)
+ if not slot:check_label('Back up FRAM',60,100)
+ else:check_label('Format NOR',60,72)
  press(8)
  snap('Checking')
  check_label('B  Cancel',18,132)
@@ -52,14 +53,6 @@ for slot in range(2):
   check_label('Check cancelled',18,55)
  press(0)
 press(4)
-press(8)
-press(4)
-press(8)
-check_label('MODE B SAVES',20,14)
-press(8)
-snap('ModeB')
-check_label('MODE B / OWNER UNKNOWN',12,10)
-press(0)
 press(3)
 for i in range(4):press(5)
 press(8)
@@ -124,12 +117,8 @@ snap('Mint')
 press(3)
 for i in range(3):press(5)
 press(8)
-snap('SaveManager')
-check_label('SAVE MANAGER',20,14)
-press(8)
-snap('Health')
-check_label('SAVE HEALTH',12,10)
-press(0)
+snap('Restore')
+check_label('RESTORE SAVE',18,35)
 press(0)
 press(2)
 snap('Artwork')
@@ -151,7 +140,7 @@ snap('Installed')
 
 dll.retro_unload_game()
 def setup(fail=False):
- rom=bytearray(Path('build/Breeze-T15.6.gba').read_bytes())
+ rom=bytearray(Path('build/Breeze-T15.7.gba').read_bytes())
  if fail:rom[0xffff0:0xffff4]=b'FAIL'
  mgba.load(rom)
  mgba.run(74)

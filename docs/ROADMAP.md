@@ -1,14 +1,14 @@
 # Breeze enhancement roadmap
 
-**Planning baseline** — Breeze 0.13.6 / T13.6 on EZ-FLASH Air FW5.
-These are proposals. The numbers identify the original recommendations.
-**T14.0** implements the four phases of [NOR diagnostics](#first-milestone).
-**T15.6** implements [six save phases](../EMULATORS.md#save-manager)
-covering items 2 and 7 and the save identity portion of item 3. These
-include diagnostics, Mode B transfers, named slots, import and export,
-separate installation names and recovery. FW5 hardware testing is pending.
-See the [save review and test limits](SAVE_REVIEW.md).
-The remaining features are proposals.
+**T15.7 release status.** All four [NOR diagnostic phases](#first-milestone)
+remain implemented. The Mode B dashboard, installation aliases and Save
+Manager from [T15.6](https://github.com/AmosAnderson/breeze-ezflash/releases/tag/v0.15.6)
+are deferred for reconsideration. See the [historical review](SAVE_REVIEW.md)
+and the current [restore](../USER_GUIDE.md#restore-save) and
+[FRAM transfer](../USER_GUIDE.md#mode-b) instructions.
+
+The original recommendations use T13.6 as the baseline. Item 1 is available.
+Items 2 through 10 remain proposals for future development.
 
 ## Candidate features
 
@@ -47,7 +47,7 @@ installation. A later scan should answer two distinct questions.
 
 ### First milestone
 
-**Status** — Implemented in the working tree and tested in mGBA. Physical
+**Status** — Shipped in T15.6 and tested in mGBA. Physical
 FW5 validation is pending. The mapped ROM window returns bytes directly.
 There is no separate read error signal, so two identical incorrect reads
 remain indistinguishable from correct data in this phase.
@@ -55,6 +55,8 @@ remain indistinguishable from correct data in this phase.
 **User story** — From the NOR game menu, choose **Check reads** for an existing
 game, see progress, cancel with **B** or inspect the result without changing
 the cartridge contents or SD card. No original ROM or reinstall is required.
+
+The original implementation plan follows for reference.
 
 1. **Define results and write tests first.** Extend [the NOR test harness](../preview/nor_test.c)
    and [its runner](../preview/test_nor.py) with a simulated page reader.
@@ -127,17 +129,16 @@ can export a new verified text file on explicit confirmation. See
 Automatic avoidance of suspect regions remains a separate proposal requiring
 physical evidence.
 
-## 2–10. Follow-up designs
+## 2–10. Status and follow-up designs
 
 ### 2. Mode B dashboard
 
 [GBAtemp save discussion](https://gbatemp.net/threads/ez-flash-air-save-problem.675309/)
 and [Reddit save reports](https://www.reddit.com/r/EzFlash/comments/1ndqea5)
-highlight uncertainty around transfers. Show the first physical NOR game's
-name, save size, SD availability, FRAM comparison and backup status. Offer
-backup, load, history and instructions. Explain why display order cannot
-change the boot slot. Guide reassignment and offer backup before overwriting
-different data. Never infer which copy is newer from a mismatch alone.
+highlight uncertainty around transfers. T15.6 marks the physical boot
+game, compares the two save ranges and asks before copying in either
+direction. It warns before removing the boot game. The player still has to
+establish which game produced the cartridge data and which copy to keep.
 
 ### 3. ROM hacks and artwork
 
@@ -145,9 +146,9 @@ An [Oxygen user](https://www.reddit.com/r/EzFlash/comments/1ye0vs8/ezflash_air_f
 reported several hacks sharing one image. Try `/IMGS/Custom/<ROM stem>.bmp`,
 then an optional per-game identifier, existing game ID artwork and finally
 a system default. Support emulated systems, custom titles and optional metadata.
-Warn when names in different folders would share a save. Design separate
-save identities with reversible migration and preserved history before
-changing existing save paths.
+T15.6 supported a separate installation name and one-time copying
+between compatible revisions. Existing saves retain their names. Custom
+artwork lookup and automatic path-based identification remain proposals.
 
 ### 4. Per-game profiles
 
@@ -176,10 +177,11 @@ between games.
 
 ### 7. Save manager
 
-Keep the three automatic generations separate from named, user-controlled
-snapshots. Support multiple playthroughs, import, export and restore with
-size checks and a backup before replacement. Label these as game saves
-to avoid [confusion with emulator save states](https://www.reddit.com/r/EzFlash/comments/1tggg1f).
+The deferred T15.6 design kept five named snapshots separate from three automatic generations.
+It supported multiple playthroughs, import, export and recovery without an
+installed game. Manual transfers verified displaced data before replacement.
+The guide distinguishes game saves from snapshots of an emulator's running
+state to avoid [confusion with emulator save states](https://www.reddit.com/r/EzFlash/comments/1tggg1f).
 
 ### 8. NOR space planning
 
@@ -201,10 +203,13 @@ Allow custom reset and cheat combinations, shortcuts to favorites and
 recent games, optional install prompts and startup preferences. Detect
 conflicts, preserve recovery confirmations and provide a way to restore defaults.
 
-## Suggested sequence after the first milestone
+## Suggested next steps
 
-Continue expected-data verification alongside artwork and duplicate-save
-warnings. Follow with Mode B and save tools, then profiles, batch installation
-and storage planning. Fit themes, information screens and shortcuts around
-hardware validation. Before a stable release, publish FW5 compatibility
-results, recovery instructions and known limitations.
+1. Validate T15.7 on a backed-up FW5 Air, including first-slot changes,
+   interrupted transfers, power cycles, backup restoration and older catalogs.
+2. Test filename-based artwork for hacks that share a game ID. Preserve
+   current ID lookup as a fallback.
+3. Prototype per-game profiles and storage planning before batch installs.
+   Keep hardware-dependent write operations separate from read-only previews.
+4. Evaluate accessibility options, information screens and shortcuts against
+   the remaining RAM and the existing button assignments.

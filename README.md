@@ -2,10 +2,21 @@
 
 *Modified by Breeze contributors from the EZ-FLASH Air 1.06 README (`ceab997`).*
 
-**Breeze 0.15.6 / T15.6** is the development build for EZ-FLASH Air cartridges
+**Breeze 0.15.7 / T15.7** is the current release for EZ-FLASH Air cartridges
 already on **FW5**. Breeze installs games from microSD to the cartridge's
 NOR flash, manages saves and lets you search your library. The kernel leaves
 the FPGA unchanged. Testing on physical hardware is pending.
+
+**[Read the complete user guide](USER_GUIDE.md)** | [Download T15.7](https://github.com/AmosAnderson/breeze-ezflash/releases/tag/v0.15.7) | [Build T15.7](preview/README.md#package-and-check-all-profiles)
+
+The [published T15.6 release](https://github.com/AmosAnderson/breeze-ezflash/releases/tag/v0.15.6)
+still includes Save Manager. T15.7 restores the earlier three-backup menu
+and direct FRAM actions while retaining NOR diagnostics.
+
+New to Breeze? [Install the kernel](USER_GUIDE.md#installation), then
+[play a game and check your first save](USER_GUIDE.md#first-game).
+Missing progress? Check [Mode B](USER_GUIDE.md#mode-b) and
+[Restore save](USER_GUIDE.md#restore-save) before launching another game.
 
 [Emulator setup](#emulators) | [Screenshots](#screenshots) | [Changes since stock](#what-changed-since-stock-air-106) |
 [Stability fixes](#stability-and-recovery-fixes) |
@@ -13,31 +24,30 @@ the FPGA unchanged. Testing on physical hardware is pending.
 [Save recovery](EMULATORS.md#save-migration-and-recovery) |
 [Build and test](preview/README.md) |
 [Changelog](CHANGELOG.md) | [Third-party notices](THIRD_PARTY_NOTICES.md) |
-[Proposed enhancements and NOR diagnostics plan](docs/ROADMAP.md)
+[Roadmap and implementation status](docs/ROADMAP.md)
 
 ## Screenshots
 
-These T13.3 screens were captured in mGBA with a sample library.
-Press **Select** in the browser to toggle the artwork panel.
+These T15.7 screens use sample data in mGBA. Press **Select** on SD to toggle cover art for GBA files.
 
 | SD browser | Cover art |
-| :---: | :---: |
-| ![SD game list with file sizes, favorite stars and installed markers](docs/Browser-T13.3.png) | ![Mint accent with the sample artwork panel open beside the game list](docs/Artwork-T13.3.png) |
+| --- | --- |
+| ![SD library with favorite and installed markers](docs/screens/Library.png) | ![Sample GBA artwork beside the list](docs/screens/Artwork.png) |
+
+| Restore save | NOR read checks |
+| --- | --- |
+| ![Three automatic backups](docs/screens/Restore.png) | ![NOR map, page coverage and report controls](docs/screens/ReadMap.png) |
 
 <details>
-<summary>See six more screens for settings, installation, save recovery and NOR storage</summary>
+<summary>See the library menu, preferences, game installation and NOR storage</summary>
 
 | Library menu | Breeze settings |
-| :---: | :---: |
-| ![Start menu with favorites, recently played games, restore and search](docs/Quick-T13.3.png) | ![Filename display, key repeat, accent, write verification, artwork and startup options](docs/Options-T13.3.png) |
+| --- | --- |
+| ![Start menu](docs/screens/Quick.png) | ![Display, verification and startup preferences](docs/screens/Options.png) |
 
-| Game installation | Save recovery |
-| :---: | :---: |
-| ![GBA install menu with clean install, add-ons and save type](docs/Actions-T13.3.png) | ![Three backup slots with sizes and the newest backup highlighted](docs/Restore-T13.3.png) |
-
-| Installed games | NOR storage |
-| :---: | :---: |
-| ![NOR game list showing installed sizes and remaining capacity](docs/NOR-T13.3.png) | ![Allocation map with used space, game count, free space and largest gap](docs/Storage-T13.3.png) |
+| Native GBA installation | NOR storage |
+| --- | --- |
+| ![Install clean, add-ons and save type](docs/screens/Actions.png) | ![Allocation map, free space and largest gap](docs/screens/Storage.png) |
 
 </details>
 
@@ -48,14 +58,16 @@ Search starts in that folder only. To include everything beneath it, press
 **Up** from the top keyboard row, then **A** on **Include subfolders**.
 Press **Start** to search. The checkbox resets to off when you restart.
 
-![T13.3 search keyboard, nested results, full path and located game in mGBA](docs/Library-T13.3.png)
+| Search | Results | Full path | Located file |
+| --- | --- | --- | --- |
+| ![Include subfolders](docs/screens/Tree-keyboard.png) | ![Nested matches](docs/screens/Tree-results.png) | ![Full SD path](docs/screens/Tree-path.png) | ![Selected file](docs/screens/Tree-located.png) |
 
 Start at the card root to search every visible folder. You can organize
 games by system, region or any other scheme. **Select** on a result shows
 the full path. **A** locates the file. Press **B** immediately afterward
 to return to the same recursive results. **B** also cancels a running scan.
 
-See [library controls](EMULATORS.md#t156-library-controls) for filters,
+See [library controls](EMULATORS.md#t157-library-controls) for filters,
 search limits, NOR sorting, favorites and startup options.
 
 ## Install or upgrade
@@ -67,7 +79,7 @@ search limits, NOR sorting, favorites and startup options.
    the [required files](#emulators) before installing new games.
 3. Safely eject the card. With power off, insert it and select Mode A.
    Hold **R** during power-on, confirm with **A** and keep power stable
-   until the update finishes. Check Help for **Breeze 0.15.6 / T15.6**
+   until the update finishes. Check Help for **Breeze 0.15.7 / T15.7**
    and **FW5**.
 4. On SD, select an extracted game and press **A** to install it. Leave
    **Verify writes** enabled. Press **L** for NOR and choose **Play game**.
@@ -75,8 +87,7 @@ search limits, NOR sorting, favorites and startup options.
 
 **Use unique filenames.** Two files with the same name in different folders
 can appear separately in search while sharing an installed-game match and
-save. Use **Start > Save manager > Install with new name** to keep
-different builds separate without renaming the source files.
+save. Rename the second build on SD before installation.
 
 ## Emulators
 
@@ -102,7 +113,7 @@ use a new game filename when testing a different version.
 Stock Air already installed games from SD to NOR, ran native GBA games,
 included NES and Game Boy emulation, and supported artwork, cheats, reset,
 the clock and Mode B. The following changes cover the full Breeze build
-through T15.6. The [changelog](CHANGELOG.md) tracks when each landed.
+through T15.7. The [changelog](CHANGELOG.md) tracks when each landed.
 
 ### Interface and browsing
 
@@ -126,7 +137,7 @@ through T15.6. The [changelog](CHANGELOG.md) tracks when each landed.
   folders.
 - **File actions.** Installed markers let you jump from SD to the matching
   NOR entry. **L + Start** requests deletion of an SD file. Review the full
-  path before confirming. Unavailable favorite and restore actions are disabled.
+  path before confirming. Restore requires a game selection.
 
 ### Library and startup
 
@@ -156,7 +167,7 @@ through T15.6. The [changelog](CHANGELOG.md) tracks when each landed.
   Breeze reuses gaps, shows installation progress and enables **Verify
   writes** by default.
   Removing a game and transferring FRAM in either direction require
-  confirmation. Formatting requires a second **Select + Start** confirmation.
+  confirmation. Formatting requires a separate **Select + Start** confirmation.
 - **Native GBA.** Choose **Install clean** or **Install + add-ons**.
   Reset and cheats work independently. When enabled, **L + R + Start**
   resets and **L + R + Select** toggles cheats once per press. Breeze
@@ -179,10 +190,10 @@ T2 bounded the read. **Do not flash T1.**
 
 ### Saves and card writes
 
-Open **Start > Save manager** for [save health, Mode B transfers, five
-named slots, import, export and recovery](EMULATORS.md#save-manager).
-Manual replacements preserve a verified copy in `/SAVER/Breeze/Safety/`.
-Keep a computer backup too. Physical FW5 validation is pending.
+Highlight the game and choose [Start > Restore save](USER_GUIDE.md#restore-save).
+Before using [Mode B transfers](USER_GUIDE.md#mode-b), back up the SD
+files on a computer and check which direction you need. Blank loads
+require a second confirmation. Unknown save types block direct transfers.
 
 - **Three generations of history.** Only changed saves rotate. Choose a backup
   to see its size and CRC32. Slot 1 is the newest. Breeze stages a replacement in `New`,
@@ -275,9 +286,12 @@ backups. Header checks alone cannot establish game compatibility.
 
 ## Builds and downloads
 
-T15.6 is available from source. Build it with `python preview/package.py` after setting up the
+Download the [T15.7 ZIP or standalone kernel](https://github.com/AmosAnderson/breeze-ezflash/releases/tag/v0.15.7). Check the installer against the
+[checksum in its package](USER_GUIDE.md#check-the-download).
+
+To build from source, run `python preview/package.py` after setting up the
 [Windows toolchain](preview/README.md#build-and-run-the-standard-tests).
-The full installer is `build/Breeze-0.15.6-T15.6/ezairkernel.bin`.
+The full installer is `build/Breeze-0.15.7-T15.7/ezairkernel.bin`.
 Only the packaged `.bin` is a cartridge update. The `.gba` preview runs in mGBA.
 
 [GitHub Releases](https://github.com/AmosAnderson/breeze-ezflash/releases)

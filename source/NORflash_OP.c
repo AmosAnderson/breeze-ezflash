@@ -551,7 +551,7 @@ u32 IWRAM_CODE Loadfile2NOR(TCHAR *filename, u32 NORaddress,u16 have_patch,u8 SA
 		tmpNorFS.savemode = SAVEMODE;
 		tmpNorFS.reserved1 = 0;//is_EMU;
 		
-		strcpy(tmpNorFS.filename,bzInstallName(filename));
+		sprintf(tmpNorFS.filename,"%s",filename);
 		dmaCopy(&tmpNorFS,&pNorFS[game_total_NOR], sizeof(FM_NOR_FS));
  		//DEBUG_printf("44");
 		Clear(60,160-15,120,15,gl_color_cheat_black,1);	
